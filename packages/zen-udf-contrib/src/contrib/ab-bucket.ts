@@ -39,7 +39,6 @@ export const abBucketTool = tool({
   description:
     "将 key 稳定哈希到 [0, buckets) 的整数桶号（FNV-1a，同 key 恒同桶，无状态无出网）。" +
     "用于 A/B 分桶、灰度放量、按标识抽查。buckets 支持 1–1000，非法值回退 2。",
-  semantics: "query",
   input: Type.Object({
     key: Type.String({ title: "Key", description: "分桶键（如 userId / deviceId）" }),
     buckets: Type.Optional(

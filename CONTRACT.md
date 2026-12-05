@@ -4,7 +4,7 @@
 - 状态：基石规范——zen-udf 各语言实现（当前 TypeScript 参考实现 + 未来移植版）的
   统一约束；多语言移植的验收 = 通过 §7 conformance 全量 fixtures
 - 语言：本规范语言中立；规范性（normative）部分以 MUST/SHOULD/MAY 表述（RFC 2119 语义）
-- 出处：ADR-009（生态分层/namespace 立法/语义三元）、ADR-011（参数声明统一/defineTool）、
+- 出处：ADR-009（生态分层/namespace 立法；语义三元 6.0.0 移除）、ADR-011（参数声明统一/defineTool）、
   执行规范 §6（U7）、861 例回归语料与 A3 端点实测教训
 
 ## 1. 定位与范围
@@ -28,7 +28,7 @@ haproxy/数据状态/数据库类）——本契约约束 zen-udf 核心与其�
 - **Pack（包）**：工具的命名集合 + 包元数据，可序列化为语言中立 JSON；
 - **Registry（注册表）**：运行时持有已注册工具的容器，提供 §5 三动作；
 - **规范表示（canonical representation）**：注册后运行时内部持有的唯一表示——
-  JSON Schema 形态的 input/output 契约 + 语义与元数据字段。任何声明形态
+  JSON Schema 形态的 input/output 契约 + 弃用标记与元数据字段。任何声明形态
   （§3.3 的便利形态）MUST 在注册期归一化为规范表示；运行时读点 MUST 只消费规范表示。
 
 ## 3. 工具声明契约
@@ -42,12 +42,15 @@ haproxy/数据状态/数据库类）——本契约约束 zen-udf 核心与其�
 | `title`       | string? | 目录显示名（缺省用 name）                                                                                                                             |
 | `description` | string  | 第一行为摘要（目录卡/补全悬浮用）                                                                                                                     |
 
-### 3.2 语义与治理
+### 3.2 治理字段
+
+> **6.0.0 移除（2026-12-05，宿主裁定）**：`semantics`（query/observe/act）与 `idempotent` 声明字段
+> 整体移除。该三元自 1.0 起没有确定的语义动作——引擎不据它分支（回放按名钉值、影子评估 4.0.0 已
+> 退役），只在 trace/目录里盖戳；宿主认定它让规则图的语义变得混乱复杂。6.0.0 注册时忽略 pack 里
+> 残留的这两个字段（不报错）。「是否有状态（不可回溯）」这一属性未来另行设计，不沿用本三元。
 
 | 字段         | 类型                                                                                    | 约束                                                                                                                                                 |
 | ------------ | --------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `semantics`  | `query` \| `observe` \| `act`                                                           | 缺省 `query`。query=纯读；observe=观测累积（有状态信号记录）；act=处置效果。**act 工具 MUST 声明 `idempotent: boolean`**（缺失 = 注册失败） |
-| `idempotent` | boolean?                                                                                | 仅 act 语义有意义：true=重放安全                                                                                                                     |
 | `deprecated` | `{since?, note}?`                                                                       | 弃用标记：目录/补全/校验告警 MUST 透传                                                                                                               |
 | `meta`       | `{origin: reference\|extension\|industry, version: string, license?: oss\|proprietary}` | pack 级元数据（ADR-009 最小集纪律：字段一旦发布即兼容面，只减不增需重大版本）                                                                        |
 
@@ -69,8 +72,8 @@ default}}` 等。任何便利形态 MUST 在注册期归一化为 input JSON Sch
 - 处理器签名（语义形态）：`run(input, ctx) -> output | Promise<output>`；
   `input` 为 §3.3 input schema 校验后的值；`ctx` 为执行上下文（tenant 标识、超时
   信号、日志等），由运行时注入——**执行策略不进处理器签名、不进声明契约**（§6）；
-- 处理器 MUST 纯依赖 `input` 与 `ctx`（query 语义）；act 语义的副作用 MUST 满足
-  `idempotent` 声明。
+- 处理器 MUST 纯依赖 `input` 与 `ctx`；带副作用的处理器（写状态/外部效果）的幂等与重试
+  纪律由宿主自行约定，不在声明契约内（6.0.0：原按 `semantics`/`idempotent` 表述的条款移除）。
 
 ### 3.5 examples（conformance 即声明）
 
@@ -89,7 +92,6 @@ example 生成三条 conformance 断言（§7）：input 经 §5.2 校验通过�
   - pack namespace 重复 → 失败；
   - 跨 pack 工具名重复 → 失败并**列出已注册来源 namespace**，除非工具显式
     `overwrite`（后注册者覆盖）；
-  - act 工具缺 idempotent → 失败（0.x 为警告，1.0 冻结为失败）；
 - 注册入口唯一（语言实现 MAY 保留旧入口为兼容桥，MUST 打弃用告警）。
 
 ## 5. 执行语义
@@ -145,7 +147,7 @@ baggage 同款）——引擎自身零语义字段、零解读。约定键示例
 | 约定键 | 语义 |
 | --- | --- |
 | `tenantId` | 多租户命名空间隔离（分区隔离键经 partitionKey 提取器由宿主从 meta 派生） |
-| `userId` / `requestId` | 执行身份 / 幂等键单源（ADR-021 §1.3） |
+| `userId` / `requestId` | 执行身份 / 幂等键单源（宿主约定） |
 | `eventTime` | 事件时间锚（velocity/trailing 类算子消费；缺省 = 处理时间） |
 
 **通道分层**：进程内 `getExecContext()`/`runWithExecContext`（ALS）；跨内核边界
@@ -168,7 +170,7 @@ decisionId/journalId/shadow 降格记录）。宿主不得在 meta 塞对抗键�
 
 | 面 | 选项 | 契约 | 消费纪律 |
 | --- | --- | --- | --- |
-| metrics | `metrics`（BB5） | 聚合信号：`udf`（name/partition/micros/code/idempotent）/ `circuit` / `limiter` 事件，每调用一条但**内容可省略** | 宿主可采样、可丢弃、按 kind 聚合——metrics 的合法优化不得影响事实流 |
+| metrics | `metrics`（BB5） | 聚合信号：`udf`（name/partition/micros/code）/ `circuit` / `limiter` 事件，每调用一条但**内容可省略** | 宿主可采样、可丢弃、按 kind 聚合——metrics 的合法优化不得影响事实流 |
 | 事实流 | `traceSink`（5.1.0） | 每调用一条**保真记录**：UdfTrace 全字段（含 `args` 入参求值快照、`nodeId`、`outcome` 返回值） | 宿主落盘为回放/排障材料；发射序 = 拓扑序（§11.5 调度器单源）；不受 evaluate trace 开关卡控 |
 
 - `traceSink` 缺省 undefined = 零开销零行为；`nodeId` 由发射点集中盖戳（traceData 形状不变）；
@@ -232,6 +234,14 @@ networkAccess / Deno allow-net（声明式 allowlist + deny-by-default 同族）
 
 - 契约版本独立语义化：**破坏性变更升 major， additive 升 minor**；
 - **5.1.0（additive，2026-11-17）**：`traceSink` 事实流选项（§5.6）+ UdfTrace 增 `args`/`nodeId` 可选字段（FORWARD 义务：消费方容忍未知键）——metrics 面零改动；回放 v2 材料（宿主 ADR：verdict-016）承接「按 additive 回归（需 ADR）」条款；
+- **6.0.0（breaking，2026-12-05）**：移除算子声明语义轴全家族——`semantics`/`idempotent`（§3.2）与
+  `temporal`/`stateful`/`fidelity`（原 §13.1）。随之一并移除：`UdfSemantics`/`UdfTemporal`/`UdfFidelity` 类型、
+  `UdfTool`/`UdfToolDef`/`UdfSchema`/`CustomFunctionTool`/`ContribToolDef`/`UdfPackMeta` 对应字段、
+  `packWarnings`、`toMcpTool`/`McpToolView`（MCP annotations 的唯一来源是语义三元）、UdfTrace 与 metrics
+  `udf` 事件的 `semantics`/`idempotent`/`fidelity` 字段、ToolContext 的 `temporal`/`stateful`/`fidelity`
+  透传、目录下发的 `semantics`/`idempotent` 键；conformance fixtures 的 tool 声明不再携带这两个字段。
+  迁移：① pack 声明删掉这些字段（留着也被忽略，不报错）；② 读 UdfTrace/目录/metrics 里这些键的代码删除；
+  ③ 需要 MCP annotations 的宿主改为自己按工具性质标注；
 - zen-udf 1.0 冻结条件：本契约 major=1 + 端口面（§6）冻结——此后声明字段与错误码
   只进不退；
 - 语料与 fixtures 随上游（gorules/zen）基线滚动更新；实现升级 MUST 先过全量
@@ -291,7 +301,7 @@ networkAccess / Deno allow-net（声明式 allowlist + deny-by-default 同族）
 - 聚合：`{ passed, failed, results[] }`；单条 `FixtureResult` 含
   `outcome: "passed" | "assertion-failed" | "execution-error"`（断言失败与
   执行错误分家）+ `durationMs` + `traceHits`；
-- 并发缺省 1——act 类算子有副作用，并发是显式选择。
+- 并发缺省 1——工具可能有副作用，并发是显式选择。
 
 ### 10.4 版本纪律
 
@@ -412,31 +422,17 @@ zen-udf 实现按三档验收；档位递增累积（B 含 A，C 含 B）：
 
 多语言移植版按目标部署面选档认证；档位明示于实现的兼容性声明中。
 
-## 13. 状态算子契约（Stateful Operators，ADR-021 · 4.0.0/5.0.0 收敛）
+## 13. 状态算子契约（Stateful Operators，ADR-021 · 4.0.0/5.0.0/6.0.0 收敛）
 
-> **ADR-021 状态：废弃（5.0.0，宿主裁定）**——RateStore 端口退役（频次计数是风控
-> 业务语义，非引擎机制；**精确计数与概率计数永不共用同一接口**，未来精确计数 = 全新
-> 基于 redis 的自定义节点，verdict velocity 即现役先例）；replay 强制已随 Y3 退役
-> （4.0.0）。本节保留：§13.1 声明字段（temporal/stateful/fidelity = 惰性元数据——
-> 目录徽标/ToolContext 透传，ee haproxy 工具仍在声明）与 §13.4 命名通式（未来
-> redis 节点复用）。
+> **ADR-021 状态：废弃（5.0.0，宿主裁定）→ 声明字段移除（6.0.0，宿主裁定）**——RateStore 端口
+> 退役（频次计数是风控业务语义，非引擎机制；**精确计数与概率计数永不共用同一接口**，未来
+> 精确计数 = 全新基于 redis 的自定义节点，verdict velocity 即现役先例）；replay 强制已随 Y3
+> 退役（4.0.0）；§13.1 的 temporal/stateful/fidelity 自 5.0.0 起是零消费的惰性元数据，6.0.0 整体
+> 移除——「是否有状态（不可回溯）」这一属性未来另行设计，不沿用这三个字段。本节保留：
+> §13.2 退役记录与 §13.4 命名通式（未来 redis 节点复用）。
 
-有状态工具（窗口计数/去重等）的时间档位、保真披露、幂等纪律与命名立法。
-规范上位档：ADR-021；消费面立法：verdict-005（trailing 语义/RateStore 实现族/
-回放策略）。参考实现：contrib/rate-window.ts（1.7.0）。
-
-### 13.1 声明字段（§3 工具声明的状态算子扩展）
-
-| 字段       | 值域                                          | 缺省              | 语义                                                                                     |
-| ---------- | --------------------------------------------- | ----------------- | ---------------------------------------------------------------------------------------- |
-| `temporal` | `event \| processing`                         | `event`           | `event`=事件时间语义（宿主经 meta.eventTime 约定键供给锚点）；`processing`=处理时间实现 |
-| `stateful` | boolean                                       | `false`           | `true`=非幂等（INCR 形态，同参重试双计）——宿主 HTTP/重试包装器 MUST 执行禁自动重试       |
-| `fidelity` | `exact-per-event \| bucketed \| interpolated` | `exact-per-event` | 保真披露：进 trace 与目录（§13.4）；跨实现等价性判定的 ε 口径依据                        |
-
-- **声明层级（OQ1 裁定）**：pack 级缺省（pack meta）+ tool 级覆盖；tool 声明
-  `undefined` = 透传不冻结缺省，解析统一在注册面 schema 归一；
-- **幂等键单源**：有状态调用的幂等键 = `meta.requestId`（宿主约定键，批次 167）贯穿（与 ADR-002
-  构造期捕获同构）；tool 级参数覆盖不做（防双键并行去重漂移）。
+有状态工具的命名立法。历史：ADR-021（已废弃）；消费面立法：verdict-005；参考实现
+contrib/rate-window.ts 已随 RateStore 退役。
 
 ### 13.2 回放路径强制（4.0.0 退役）
 
@@ -447,12 +443,12 @@ zen-udf 实现按三档验收；档位递增累积（B 含 A，C 含 B）：
 ### 13.4 命名通式与禁用词
 
 - 通式：**`trailing_<agg>_<window>`**——`trailing` = 右缘锚定当前请求时刻、向回
-  看 window（逐请求重算，事件老化）。现注册：`trailing_count_1h`、
-  `trailing_distinct_1h`（namespace `trailing-window`）；
+  看 window（逐请求重算，事件老化）。曾注册：`trailing_count_1h`、
+  `trailing_distinct_1h`（namespace `trailing-window`，随 RateStore 5.0.0 退役）；
 - **`rolling` 禁用**：Flink 语境 = tumbling（固定网格互不重叠、与请求时刻无关），
   pandas/图表语境 = 移动平均——两圈子语义相反，禁用消除歧义；
 - **双名过渡**：改名 = 新名注册 + 旧名 alias 同 run 函数 + `deprecated` 元数据
   （since 1.7.0）——存量图按名解析永久可读（ADR-015 双读先例）；退役按 ADR-009
   治理，过渡期长度按存量图旧名引用盘点定档；
-- 结果侧 ε 载体：`VelocityProvenance.relErrorBound`（宿主 velocity 契约）——
-  目录静态声明（本节 `fidelity`）与结果动态自证两层对齐；不一致以结果为准并告警。
+- 结果侧 ε 载体：`VelocityProvenance.relErrorBound`（宿主 velocity 契约）——精度披露只在
+  结果侧自证（6.0.0 起目录侧不再有静态声明）。

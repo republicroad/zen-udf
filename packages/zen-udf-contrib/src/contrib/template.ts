@@ -106,7 +106,6 @@ export const templateRenderTool = tool({
     "{{^inv}}（反转）、{{!注释}}。缺 key 输出空串。禁 partials。模板 ≤16KB、输出 ≤64KB，" +
     "结构化错误（TEMPLATE_TOO_LARGE / OUTPUT_OVERFLOW / RENDER_ERROR）。" +
     "渲染文本不渲染 JSON——结构化 payload 请在图内构造对象。",
-  semantics: "query",
   input: Type.Object({
     template: Type.String({ title: "Template", description: "Mustache 模板（≤16KB）" }),
     context: Type.Record(Type.String(), Type.Unknown(), { title: "Context", description: "渲染数据对象" }),

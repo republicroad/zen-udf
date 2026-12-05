@@ -16,7 +16,7 @@ import { substituteInstanceRefs } from "./instances/substitute.ts";
 import type { ConcurrencyLimiter } from "./limiter.ts";
 import { withOtelSpan } from "./otel.ts";
 import type { JsonSchema } from "./register.ts";
-import { globalUdfRegistry, type UdfRegistry, type UdfSemantics } from "./register.ts";
+import { globalUdfRegistry, type UdfRegistry } from "./register.ts";
 
 const CUSTOM_HANDLER_META = "__meta__";
 
@@ -35,14 +35,8 @@ export interface UdfTrace {
   /** 违例/异常码：INVALID_PARAM / UDF_TIMEOUT / INVALID_RESULT / UDF_NOT_FOUND / UDF_ERROR / CIRCUIT_OPEN */
   code?: string;
   issues?: string[];
-  /** 算子语义（Y1） */
-  semantics?: UdfSemantics;
-  /** 保真披露（ADR-021 §1.1）：调用时函数声明的保真档（ε 口径的结果侧可见性） */
-  fidelity?: string;
   /** UDF 返回值快照（traceData 调试面；错误路径为结构化错误对象） */
   outcome?: unknown;
-  /** act 语义幂等声明（Z1） */
-  idempotent?: boolean;
 }
 
 interface EvaluateResponse {
@@ -116,7 +110,7 @@ export interface DecisionRuntimeOptions extends Omit<ZenEngineOptions, "customHa
  * verdict 侧聚合成 Prometheus 指标（如 zen_udf_udf_errors_total）。
  */
 export type MetricsEvent =
-  | { kind: "udf"; name: string; partition?: string; micros: number; code?: string; idempotent?: boolean }
+  | { kind: "udf"; name: string; partition?: string; micros: number; code?: string }
   | { kind: "circuit"; key: string; allowed: false }
   | { kind: "limiter"; key: string; waitMicros: number };
 
@@ -364,7 +358,7 @@ class DecisionRuntime {
       )) as EvaluateResponse;
       if (span) {
         const trace = result.trace as
-          | Record<string, { traceData?: { udf?: Array<UdfTrace & { outcome?: unknown; semantics?: UdfSemantics }> } }>
+          | Record<string, { traceData?: { udf?: Array<UdfTrace & { outcome?: unknown }> } }>
           | undefined;
         for (const nodeTrace of Object.values(trace ?? {})) {
           for (const t of nodeTrace?.traceData?.udf ?? []) {
@@ -721,7 +715,6 @@ class DecisionRuntime {
             partition,
             micros: t.micros,
             code: t.code,
-            idempotent: t.idempotent,
           });
           // 事实流（5.1.0）：每调用一条保真记录，与 metrics 分立（契约见 traceSink 选项注）；
           // nodeId 发射点集中盖戳（覆盖全部 push 点，traceData 形状不变）
@@ -762,7 +755,6 @@ class DecisionRuntime {
             name: "(unnamed)",
             micros: 0,
             code: "INVALID_PARAM",
-            semantics: "query" as UdfSemantics,
             outcome: badOutcome,
           });
           return badOutcome;
@@ -788,12 +780,6 @@ class DecisionRuntime {
 
       const inputField = context["inputField"] as string | null;
       const fSchema = this.registry.udfFunctionSchema(funcName);
-      const semantics = (fSchema?.semantics as UdfSemantics | undefined) ?? "query";
-      const temporal = (fSchema?.temporal as "event" | "processing" | undefined) ?? "event";
-      const fidelity = fSchema?.fidelity as import("./tool.ts").UdfFidelity | undefined;
-      const stateful = fSchema?.stateful as boolean | undefined;
-      const idempotent = fSchema?.idempotent as boolean | undefined;
-
       if (fSchema) {
         let operatorKwargs: Record<string, unknown>;
         if (namedArgs) {
@@ -829,7 +815,6 @@ class DecisionRuntime {
               micros: 0,
               code: "INVALID_PARAM",
               args: evaluated, // bind 失败：给已求值部分（定位坏参数）
-              semantics,
               outcome: invalidParamOutcome,
             });
             return invalidParamOutcome;
@@ -856,7 +841,6 @@ class DecisionRuntime {
               code: "INVALID_PARAM",
               args, // 位置形态：已求值实参数组
               issues: paramIssues,
-              semantics,
               outcome: invalidParamOutcome,
             });
             return invalidParamOutcome;
@@ -886,7 +870,6 @@ class DecisionRuntime {
             micros: 0,
             code: "CIRCUIT_OPEN",
             args: operatorKwargs,
-            semantics,
             outcome: openOutcome,
           });
           return openOutcome;
@@ -917,10 +900,6 @@ class DecisionRuntime {
             meta: execCtx?.meta,
             signal: callController.signal,
             deadlineAt: timeoutMs ? Date.now() + timeoutMs : null,
-            // ADR-021：宿主 HTTP/重试包装器据此执行 §1.3 禁重试纪律（幂等键 = meta.requestId 单源贯穿）
-            temporal,
-            stateful,
-            fidelity,
           });
           result = timeoutMs
             ? await Promise.race([
@@ -945,7 +924,6 @@ class DecisionRuntime {
               micros: 0,
               code: "UDF_TIMEOUT",
               args: operatorKwargs,
-              semantics,
               outcome: timeoutOutcome,
             });
             return timeoutOutcome;
@@ -970,7 +948,6 @@ class DecisionRuntime {
               code: "INVALID_RESULT",
               args: operatorKwargs,
               issues: resultIssues,
-              semantics,
               outcome: result,
             });
             if (this.resultValidation === "enforce") {
@@ -985,9 +962,6 @@ class DecisionRuntime {
           name: funcName,
           micros,
           args: operatorKwargs,
-          semantics,
-          idempotent,
-          fidelity,
           outcome: result,
         });
         return result;
@@ -999,7 +973,6 @@ class DecisionRuntime {
             name: funcName,
             micros: 0,
             code: "UDF_NOT_FOUND",
-            semantics,
             outcome: notFoundOutcome,
           });
           return notFoundOutcome;

@@ -46,7 +46,6 @@ export const dtConvertTool = tool({
   name: "convert",
   title: "dt_convert",
   description: "将 ISO 8601 瞬时转换为目标 IANA 时区的挂钟表示（Intl，DST 正确）。非法时区返回结构化错误。",
-  semantics: "query",
   input: Type.Object({
     datetime: Type.String({ title: "Datetime", description: "ISO 8601 瞬时（含偏移或 Z）" }),
     to: Type.String({ title: "To", description: "IANA 时区（如 Asia/Shanghai）" }),
@@ -85,7 +84,6 @@ export const dtBusinessDayTool = tool({
     "营业日推算：op=is_business_day/add_business_days/business_days_between/next_business_day。" +
     "calendar={holidays[],workdays[],weekend?[0,6]} 为数据参数（判定优先级 假日>补班>周末）；" +
     "不传 calendar = 纯周末模式（中国调休场景必须传）。区间上限 3 年。",
-  semantics: "query",
   input: Type.Object({
     date: Type.String({ title: "Date", description: "YYYY-MM-DD" }),
     op: Type.String({
@@ -143,7 +141,6 @@ export const dtDiffTool = tool({
   title: "dt_diff",
   description:
     "日期差：unit=days（日历日）/ business_days（需 calendar）/ months（anniversary 完整月数，月末钳制视为满月）。inclusive 缺省 false。",
-  semantics: "query",
   input: Type.Object({
     from: Type.String({ title: "From", description: "YYYY-MM-DD" }),
     to: Type.String({ title: "To", description: "YYYY-MM-DD" }),

@@ -7,7 +7,6 @@
         "namespace": "credit",
         "name": "score",
         "description": "信用评分：基础分 + 月收入加成",
-        "semantics": "query",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -131,8 +130,6 @@
               "namespace": "acme.fraud",
               "name": "velocity",
               "description": "频控",
-              "semantics": "act",
-              "idempotent": true,
               "inputSchema": {
                 "type": "object",
                 "properties": {

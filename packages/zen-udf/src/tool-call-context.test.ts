@@ -116,7 +116,7 @@ describe("packChecks 质量层", () => {
     expect(packChecks({ namespace: "cache", tools: [{ ...baseTool }] })).toEqual([]);
   });
 
-  test("缺 description / returnsSchema / required 越界 / timeout 形状 / act 幂等", () => {
+  test("缺 description / returnsSchema / required 越界 / timeout 形状", () => {
     const issues = packChecks({
       namespace: "cache",
       tools: [
@@ -125,7 +125,6 @@ describe("packChecks 质量层", () => {
           ...baseTool,
           name: "push",
           description: "demo push",
-          semantics: "act" as const,
           parametersSchema: {
             properties: { key: { type: "string", title: "Key" }, timeout: { type: "string", title: "Timeout" } },
             required: ["missing_key"],
@@ -140,7 +139,6 @@ describe("packChecks 质量层", () => {
     expect(checks).toContain("get:returns-schema-required");
     expect(checks).toContain("push:required-mismatch");
     expect(checks).toContain("push:timeout-shape");
-    expect(checks).toContain("push:act-idempotent");
     for (const issue of issues) {
       expect(["error", "warning"]).toContain(issue.severity);
     }

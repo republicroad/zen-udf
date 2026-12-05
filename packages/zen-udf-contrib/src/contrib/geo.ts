@@ -101,7 +101,6 @@ export const geoDistanceTool = tool({
   description:
     "计算两经纬度点的 Haversine 大圆距离（球面近似，误差约 0.5%，决策场景够用）。" +
     "unit 支持 km/m；坐标需同 datum（GCJ-02/WGS-84 混用会差 100–700m）。非法坐标返回结构化错误。",
-  semantics: "query",
   input: Type.Object({
     lat1: Type.Number({ title: "Lat1", description: "起点纬度 [-90, 90]" }),
     lon1: Type.Number({ title: "Lon1", description: "起点经度 [-180, 180]" }),
@@ -124,7 +123,6 @@ export const geoFenceTool = tool({
   description:
     "围栏判定：圆形（circle: {lat, lon, radius km}）或多边形（polygon: [[lat,lon],...]，射线法）。" +
     "返回 { inside, distance }——distance 为点到圆心/多边形的最近大圆距离(km)。",
-  semantics: "query",
   input: Type.Object({
     point: Type.Object(
       { lat: Type.Number({ description: "纬度" }), lon: Type.Number({ description: "经度" }) },

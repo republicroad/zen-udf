@@ -126,7 +126,6 @@ const valueTool = (name: string, description: string, run: (value: string) => un
     name,
     title: `validate_${name}`,
     description,
-    semantics: "query",
     input: Type.Object({ value: Type.String({ description: "待校验值" }) }),
     run: (input) => run(input.value),
   });

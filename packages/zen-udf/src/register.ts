@@ -1,5 +1,5 @@
 import { asTypedValueEnvelope } from "./instances/envelope.ts";
-import type { UdfTool, UdfFidelity } from "./tool.ts";
+import type { UdfTool } from "./tool.ts";
 
 /**
  * 完整 JSON Schema 属性(与 brdeapi.geetest.com/zen_custom_node_function.json 对齐)。
@@ -60,8 +60,6 @@ export interface CustomFunctionTool {
   returns: JsonSchema;
   namespace?: string;
   kind: string;
-  semantics: UdfSemantics;
-  idempotent?: boolean;
   /** 弃用标记（A4）：由 UdfSchema.deprecated 透传 */
   deprecated?: { since?: string; note?: string };
 }
@@ -78,10 +76,6 @@ export interface CustomNodeNamespace {
   meta?: UdfPackMeta;
 }
 
-/** 算子语义三元（Y1）：query 纯读 / observe 观测累积（处理时间，回放不重执行）/ act 处置效果（回放读 journal） */
-export type UdfSemantics = "query" | "observe" | "act";
-const UDF_SEMANTICS: readonly UdfSemantics[] = ["query", "observe", "act"];
-
 /** UDF 声明 schema（1.0：parametersSchema 唯一声明形态——扁平 parameters 声明已移除） */
 export interface UdfSchema {
   returns?: { type?: string; description?: string };
@@ -97,16 +91,6 @@ export interface UdfSchema {
   /** 完整 JSON Schema 形式的返回值定义 */
   returnsSchema?: JsonSchema;
   description?: string;
-  /** 算子语义（Y1）：缺省 'query'；决定回放模式下的执行策略 */
-  semantics?: UdfSemantics;
-  /** act 语义的幂等声明（Z1）：缺失时 validatePack 产生警告（不阻断），verdict 审计可见 */
-  idempotent?: boolean;
-  /** 时间档位（ADR-021 §1.1）：缺省 event——事件时间语义（宿主经 meta.eventTime 供给锚点）；processing = 处理时间语义 */
-  temporal?: "event" | "processing";
-  /** 有状态声明（ADR-021 §1.3）：true = 禁自动重试；幂等键 = ExecContext.requestId 单源贯穿 */
-  stateful?: boolean;
-  /** 保真披露（ADR-021 §1.1）：缺省 exact-per-event；进 trace 与目录 */
-  fidelity?: UdfFidelity;
   /** 弃用标记（A4）：目录/补全/画布三处标黄提示；since 为弃用发生的版本 */
   deprecated?: { since?: string; note?: string; replacement?: string };
 }
@@ -132,10 +116,6 @@ export interface ToolContext {
   signal: AbortSignal;
   /** 绝对截止时间（epoch ms）；kwargs.timeout 缺省时为 null */
   deadlineAt: number | null;
-  /** 时间档位（ADR-021）：宿主 HTTP/重试包装器据此执行 §1.3 禁重试纪律 */
-  temporal?: "event" | "processing";
-  stateful?: boolean;
-  fidelity?: UdfFidelity;
 }
 
 /** 可注册的 UDF 函数签名(动态注册表，运行时统一以单个 kwargs 对象调用；第二参为调用上下文) */
@@ -200,10 +180,6 @@ function normalizeUdfSchema(
     returns: schema.returns ?? { type: "null" },
     namespace,
     description: schema.description,
-    semantics: schema.semantics ?? "query",
-    temporal: schema.temporal ?? "event",
-    stateful: schema.stateful ?? false,
-    fidelity: schema.fidelity ?? "exact-per-event",
     deprecated: schema.deprecated,
   };
 
@@ -290,10 +266,6 @@ class UdfRegistry {
         {
           returns: schema?.returns ?? { type: "null" },
           namespace,
-          semantics: schema?.semantics,
-          temporal: schema?.temporal,
-          stateful: schema?.stateful,
-          fidelity: schema?.fidelity,
           parametersSchema: schema?.parametersSchema,
           returnsSchema: schema?.returnsSchema,
           description: schema?.description,
@@ -314,8 +286,6 @@ class UdfRegistry {
           description: def.description,
           parametersSchema: def.parametersSchema,
           returnsSchema: def.returnsSchema,
-          semantics: def.semantics,
-          idempotent: def.idempotent,
           deprecated: def.deprecated,
         },
         def.name,
@@ -599,9 +569,6 @@ class UdfRegistry {
       if (t.meta) {
         this.setPackMeta(namespace, t.meta);
       }
-      // OQ1 裁定（ADR-021）：temporal/fidelity/stateful = pack 级缺省 + tool 级覆盖
-      // （velocityPack 单 pack 多工具省声明；与幂等键 tool 级覆盖不做的 §1.3 裁定不冲突——
-      // 那是幂等「键」的单源，本处是声明的继承序）
       this.registerFunction(
         t.run as UdfFunction,
         namespace,
@@ -609,11 +576,6 @@ class UdfRegistry {
           description: t.description,
           parametersSchema: t.inputSchema as UdfSchema["parametersSchema"],
           returnsSchema: t.outputSchema as UdfSchema["returnsSchema"],
-          semantics: t.semantics,
-          temporal: t.temporal ?? entry.meta?.temporal ?? "event",
-          stateful: t.stateful ?? entry.meta?.stateful ?? false,
-          fidelity: t.fidelity ?? entry.meta?.fidelity ?? "exact-per-event",
-          idempotent: t.idempotent,
           deprecated: t.deprecated,
         },
         t.name,
@@ -670,8 +632,6 @@ class UdfRegistry {
         returns: entry.schema.returnsSchema ?? { type: "null", title: "", properties: {} },
         namespace: ns,
         kind: ns,
-        semantics: entry.schema.semantics ?? "query",
-        idempotent: entry.schema.idempotent,
         deprecated: entry.schema.deprecated,
       });
     }
@@ -689,10 +649,6 @@ const globalUdfRegistry = new UdfRegistry();
 export interface ContribToolDef {
   name: string;
   description?: string;
-  /** 算子语义（Y1）：缺省 'query' */
-  semantics?: UdfSemantics;
-  /** act 语义幂等声明（Z1）：建议 act 工具显式声明 */
-  idempotent?: boolean;
   parametersSchema?: UdfSchema["parametersSchema"];
   returnsSchema?: UdfSchema["returnsSchema"];
   /** 弃用标记（A4）：透传至 schema/目录/补全；replacement 指引替代函数 */
@@ -730,10 +686,6 @@ export interface UdfPackMeta {
   /** 目录过期提示（目录可对比 registry 内版本与最新发布） */
   version: string;
   license?: "oss" | "proprietary";
-  /** 状态算子 pack 级缺省（ADR-021，OQ1 裁定）：单 pack 多工具省声明；tool 级显式声明覆盖 */
-  temporal?: "event" | "processing";
-  stateful?: boolean;
-  fidelity?: UdfFidelity;
   /** 声明式出口清单（1.6.0，调研增量④/Figma networkAccess 模式）：pack 网络出口
    * 的声明域白名单（`example.com` 精确 / `*.example.com` 通配；无 scheme/路径，
    * 不设 `*` 全通——策略面仍归 EgressGuard 端口，本声明是其交叉校验的数据源）。
@@ -757,22 +709,6 @@ export const reservedNamespaceViolation = (namespace: string): string | null => 
   const hit = RESERVED_NAMESPACE_PREFIXES.find((r) => namespace === r || namespace.startsWith(`${r}.`));
   return hit ? `namespace '${namespace}' uses reserved prefix '${hit}' (ADR-009)` : null;
 };
-
-/**
- * act 幂等声明警告（Z1）：act 语义工具未声明 idempotent 时产生警告（不阻断注册）。
- * 警告与错误分离：errors 阻断，warnings 仅提示（verdict 登记页可见）。
- */
-export function packWarnings(pack: UdfPack): string[] {
-  const warnings: string[] = [];
-  for (const tool of pack.tools) {
-    if (tool.semantics === "act" && tool.idempotent !== true) {
-      warnings.push(
-        `act tool '${tool.name}' has no idempotent declaration — replay/submission dedup relies on decisionId at the sink`,
-      );
-    }
-  }
-  return warnings;
-}
 
 export interface PackQualityIssue {
   check: string;
@@ -827,9 +763,6 @@ export function packChecks(pack: UdfPack): PackQualityIssue[] {
           `timeout property type '${String(timeoutProp.type)}' should be 'integer' (§6.2)`,
         ),
       );
-    }
-    if (tool.semantics === "act" && tool.idempotent !== true) {
-      issues.push(at("act-idempotent", "warning", "act tool without idempotent declaration (Z1)"));
     }
   }
   return issues;
@@ -895,9 +828,6 @@ export function validatePack(pack: UdfPack): string[] {
     if (tool.parametersSchema && !tool.parametersSchema.properties) {
       errors.push(`tool '${tool.name}' parametersSchema.properties is required`);
     }
-    if (tool.semantics !== undefined && !UDF_SEMANTICS.includes(tool.semantics)) {
-      errors.push(`tool '${tool.name}' semantics must be one of query/observe/act`);
-    }
     if (seen.has(tool.name)) {
       errors.push(`duplicate tool name '${tool.name}' within pack`);
     }
@@ -943,9 +873,6 @@ export function createUdfRuntime(options: CreateUdfRuntimeOptions = {}): UdfRegi
       if (!nameOwners.has(tool.name)) {
         nameOwners.set(tool.name, pack.namespace);
       }
-    }
-    for (const warning of packWarnings(pack)) {
-      console.warn('[udf] pack "' + pack.namespace + '" warning: ' + warning);
     }
     registry.registerTools(pack.tools, pack.namespace);
     if (pack.meta) {

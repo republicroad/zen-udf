@@ -60,7 +60,6 @@ const makeRuntime = (): DecisionRuntime => {
       return { flagged: kwargs?.flagged === true };
     },
     "fixture",
-    { semantics: "observe" },
   );
   return new DecisionRuntime({ registry });
 };

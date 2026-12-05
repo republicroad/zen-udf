@@ -20,7 +20,6 @@ export const cryptoTool = tool({
   description:
     "计算字符串摘要或 HMAC 签名，返回摘要字符串. algorithm 支持 md5/sha1/sha256/sha512(非法值回退 sha256)，" +
     "secret 非空时启用 HMAC 模式，encoding 支持 hex/base64/base64url(非法值回退 hex)，upper 仅对 hex 生效(大写输出).",
-  semantics: "query",
   input: Type.Object({
     input: Type.String({ title: "Input", description: "待摘要内容" }),
     algorithm: Type.Optional(

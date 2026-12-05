@@ -44,7 +44,6 @@ export const ipLocationTool = tool({
   name: "ip_location",
   description:
     "旧域重建·IP 属地解析：按最长前缀匹配数据集（env IP_LOCATION_DATASET 指向 JSON）返回 country/province/city/isp；未命中返回空字段。",
-  semantics: "query",
   input: Type.Object({
     ip: Type.String({ title: "IP", description: "待解析的 IP 地址" }),
   }),

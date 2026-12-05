@@ -35,15 +35,12 @@ const fraudPack: UdfPack = {
   tools: [
     {
       name: 'device_fingerprint_query',
-      semantics: 'query', // 算子语义：query | observe | act（缺省 query）
       parametersSchema: { properties: { deviceId: { type: 'string' } }, required: ['deviceId'], type: 'object' },
       returnsSchema: { type: 'object', properties: {} },
       fn: async (kwargs) => queryBackend(kwargs.deviceId as string),
     },
     {
       name: 'block_account',
-      semantics: 'act', // 处置动作：宿主提交效果（outbox/幂等键）
-      idempotent: true,
       parametersSchema: { properties: { accountId: { type: 'string' } }, required: ['accountId'], type: 'object' },
       returnsSchema: { type: 'object', properties: {} },
       fn: async (kwargs) => submitIntent(kwargs.accountId as string),
@@ -89,7 +86,6 @@ const scoreTool = tool({
   namespace: 'credit',                 // namespace 立法（保留前缀禁用）
   name: 'score',
   description: '信用评分',
-  semantics: 'query',                  // query | observe | act
   input: Type.Object({                 // TypeBox schema = JSON Schema + 编译期类型
     income: Type.Number({ description: '月收入' }),
   }),

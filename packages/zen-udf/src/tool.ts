@@ -1,6 +1,6 @@
 import type { Static, TSchema } from "@sinclair/typebox";
 
-import type { ToolContext, UdfPackMeta, UdfSemantics } from "./register.ts";
+import type { ToolContext, UdfPackMeta } from "./register.ts";
 
 /**
  * 理想态声明 API（CONTRACT.md §3/§4 的 TS 参考实现）：
@@ -11,11 +11,6 @@ import type { ToolContext, UdfPackMeta, UdfSemantics } from "./register.ts";
 
 /** 执行上下文：宿主经端口注入，不进声明契约（CONTRACT §6） */
 export type { ToolContext };
-
-/** 时间档位（ADR-021 §1.1）：event=事件时间可锚（asOf 复算）；processing=处理时间（replay 路径受 §1.2 强制） */
-export type UdfTemporal = "event" | "processing";
-/** 保真披露（ADR-021 §1.1，R1 改名——与 velocity windowType 窗口语义轴正交）：聚合实现的保真度 */
-export type UdfFidelity = "exact-per-event" | "bucketed" | "interpolated" | "sketch";
 
 export interface ToolExample<I extends TSchema, O extends TSchema> {
   input: Static<I>;
@@ -28,16 +23,6 @@ export interface UdfToolDef<I extends TSchema, O extends TSchema> {
   name: string;
   title?: string;
   description: string;
-  /** 语义三元（Y1）：query 纯读 / observe 观测累积 / act 处置效果（回放与影子据此分支） */
-  semantics?: UdfSemantics;
-  /** 时间档位（ADR-021 §1.1）：缺省 event——事件时间语义（宿主经 meta.eventTime 供给锚点）；processing = 处理时间语义 */
-  temporal?: UdfTemporal;
-  /** 有状态声明（ADR-021 §1.3）：true = 禁自动重试（重试双计危害；幂等键 = ExecContext.requestId 单源贯穿） */
-  stateful?: boolean;
-  /** 保真披露（ADR-021 §1.1）：缺省 exact-per-event；进 trace 与目录（ε 口径依据） */
-  fidelity?: UdfFidelity;
-  /** act 必填：处置效果的重放安全声明（缺失 = 注册失败，CONTRACT §3.2） */
-  idempotent?: boolean;
   /** 契约来源：TypeBox schema（既是运行时 JSON Schema 又是编译期类型） */
   input: I;
   /** 返回值契约（validateResult 档位校验） */
@@ -55,11 +40,6 @@ export interface UdfTool<I extends TSchema = TSchema, O extends TSchema = TSchem
   name: string;
   title?: string;
   description: string;
-  semantics: UdfSemantics;
-  temporal?: UdfTemporal;
-  stateful?: boolean;
-  fidelity?: UdfFidelity;
-  idempotent?: boolean;
   /** 规范表示：纯 JSON Schema（TypeBox 构造经序列化剥除编译期标记） */
   inputSchema: object;
   outputSchema?: object;
@@ -75,7 +55,6 @@ export interface UdfTool<I extends TSchema = TSchema, O extends TSchema = TSchem
  */
 export const tool = <I extends TSchema, O extends TSchema>(def: UdfToolDef<I, O>): UdfTool<I, O> => ({
   ...def,
-  semantics: def.semantics ?? "query",
   inputSchema: JSON.parse(JSON.stringify(def.input)) as object,
   ...(def.output ? { outputSchema: JSON.parse(JSON.stringify(def.output)) as object } : {}),
 });
@@ -102,8 +81,6 @@ export const toConformance = (def: UdfPackDef): object => ({
         namespace: t.namespace,
         name: t.name,
         description: t.description,
-        semantics: t.semantics,
-        idempotent: t.idempotent,
         inputSchema: t.inputSchema,
         ...(t.outputSchema ? { outputSchema: t.outputSchema } : {}),
       },
@@ -112,32 +89,4 @@ export const toConformance = (def: UdfPackDef): object => ({
         { action: "call", input: example.input, expect: { output: example.output } },
       ]),
     })),
-});
-
-/**
- * MCP Tool 视图派生（1.0 公开面）：semantics+idempotent 单一事实源派生 MCP
- * annotations（readOnlyHint/idempotentHint）——语义三元不外传确定性维度，
- * MCP 侧 annotations 仅为 UX hint（CONTRACT 哲学：宿主行为判定不依赖 hints）。
- * destructiveHint/openWorldHint 不可由三元推导，留宿主按工具性质自补。
- */
-export interface McpToolView {
-  name: string;
-  title?: string;
-  description: string;
-  inputSchema: object;
-  annotations: {
-    readOnlyHint: boolean;
-    idempotentHint?: boolean;
-  };
-}
-
-export const toMcpTool = (t: UdfTool): McpToolView => ({
-  name: t.namespace ? `${t.namespace}.${t.name}` : t.name,
-  ...(t.title ? { title: t.title } : {}),
-  description: t.description,
-  inputSchema: t.inputSchema,
-  annotations: {
-    readOnlyHint: t.semantics !== "act",
-    ...(t.semantics === "act" && t.idempotent !== undefined ? { idempotentHint: t.idempotent } : {}),
-  },
 });

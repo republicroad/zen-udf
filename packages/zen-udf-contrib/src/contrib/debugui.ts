@@ -3,8 +3,7 @@ import { globalUdfRegistry, pack, tool } from "@republicroad/zen-udf";
 // debugui 域(调试用专属 UI 函数，文件名即 namespace)
 //
 // ADR-011 迁移：理想态 tool()/pack()。
-// 语义修正：current_date 依赖处理时间——semantics 由缺省 query 修正为 observe
-// （回放改读 journal，不再重执行；对齐 Y3 语义三元定义）。
+// current_date 依赖处理时间（每次调用取服务器当前日期），结果不可由入参复算。
 import { Type } from "@sinclair/typebox";
 
 
@@ -23,7 +22,6 @@ export const currentDateTool = tool({
   namespace: "debugui",
   name: "current_date",
   description: "返回服务器当前日期(本地时区，YYYY-MM-DD 格式)，无参数.",
-  semantics: "observe",
   input: Type.Object({}),
   output: Type.String({ title: "current_date 函数返回" }),
   run: () => currentDate(),
