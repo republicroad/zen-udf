@@ -66,6 +66,27 @@ describe("UdfPack 契约（U6）", () => {
     expect(result.marker).toBe("fraud-pack");
   });
 
+  test("pack meta 带 title：目录显示名分离（title=显示名，name/kind=立法名不变）", () => {
+    const titledPack: UdfPack = {
+      namespace: "phone",
+      meta: { origin: "industry", version: "1.0.0", title: "Phone Number" },
+      tools: [
+        {
+          name: "phone_validate",
+          description: "校验",
+          parametersSchema: { properties: { v: { type: "string" } }, title: "phone_validate", type: "object" },
+          returnsSchema: { type: "null" },
+          fn: () => true,
+        },
+      ],
+    };
+    const registry = createUdfRuntime({ packs: [titledPack] });
+    const ns = registry.udfFunctionSchemaNamespaces().find((n) => n.name === "phone");
+    expect(ns?.title).toBe("Phone Number");
+    expect(ns?.name).toBe("phone");
+    expect(ns?.tools[0]).toMatchObject({ namespace: "phone", kind: "phone" });
+  });
+
   test("createUdfRuntime：非法 pack 整体失败且不产生半注册状态", () => {
     const badPack: UdfPack = { namespace: "bad", tools: [{ name: "t", fn: undefined as never }] };
     expect(() => createUdfRuntime({ packs: [badPack] })).toThrow(/invalid UdfPack 'bad'/);

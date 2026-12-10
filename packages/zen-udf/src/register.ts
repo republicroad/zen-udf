@@ -611,7 +611,9 @@ class UdfRegistry {
       if (!nsObj) {
         nsObj = {
           type: "namespace",
-          title: ns,
+          // 目录显示名分离（6.0.1）：title=展示层（pack meta 可覆盖，locale 中立
+          // 默认标签），name=立法名不动；meta 缺省域回退 namespace 名（现状行为）
+          title: this.packMetas.get(ns)?.title ?? ns,
           name: ns,
           description: "",
           tools: [],
@@ -678,14 +680,19 @@ export type UdfPackOrigin = "reference" | "extension" | "industry";
 
 /**
  * ADR-009 pack 元数据——目录渲染与过滤的最小集。实施加强注记 2：元数据字段一旦
- * 发布即兼容性 surface，宁可后加不可先滥；禁止收描述类内容（description/title
- * 各有归属）。
+ * 发布即兼容性 surface，宁可后加不可先滥；禁止收描述类内容（description 归工具
+ * 声明；title 目录显示名为 6.0.1 立法的显式例外——locale 中立展示层标签，
+ * 非治理语义，宿主按请求 locale 覆盖）。
  */
 export interface UdfPackMeta {
   origin: UdfPackOrigin;
   /** 目录过期提示（目录可对比 registry 内版本与最新发布） */
   version: string;
   license?: "oss" | "proprietary";
+  /** 目录显示名（locale 中立默认标签·宿主按请求 locale 覆盖）。
+   *  缺省回退 namespace 名。与 name 的分工：name=立法/治理/图 JSON
+   *  兼容层（宿主与引擎不可改语义），title=纯展示层。 */
+  title?: string;
   /** 声明式出口清单（1.6.0，调研增量④/Figma networkAccess 模式）：pack 网络出口
    * 的声明域白名单（`example.com` 精确 / `*.example.com` 通配；无 scheme/路径，
    * 不设 `*` 全通——策略面仍归 EgressGuard 端口，本声明是其交叉校验的数据源）。

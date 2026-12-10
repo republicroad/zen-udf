@@ -59,6 +59,28 @@ describe("UdfRegistry namespace collision（U3 起跨名硬失败）", () => {
   });
 });
 
+describe("UdfPackMeta.title 目录显示名分离（6.0.1）", () => {
+  test("pack meta 无 title：目录显示名回退 namespace 名（现状快照）", () => {
+    const manager = new UdfRegistry();
+    manager.registerTools(
+      [
+        {
+          name: "phone_check",
+          description: "探针",
+          parametersSchema: { properties: {}, title: "phone_check", type: "object" },
+          returnsSchema: { type: "null" },
+          fn: () => null,
+        },
+      ],
+      "phone",
+    );
+    manager.setPackMeta("phone", { origin: "reference", version: "1.0.0" });
+    const ns = manager.udfFunctionSchemaNamespaces().find((n) => n.name === "phone");
+    expect(ns?.title).toBe("phone");
+    expect(ns?.name).toBe("phone");
+  });
+});
+
 describe("deprecated 标记透传（WS2 批 2 A4）", () => {
   test("registerTools 的 deprecated 经 normalize 抵达 namespaces 载荷", () => {
     const manager = new UdfRegistry();
