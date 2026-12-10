@@ -609,6 +609,16 @@ class UdfRegistry {
       const ns = entry.schema.namespace ?? "ungrouped";
       let nsObj = namespaces.get(ns);
       if (!nsObj) {
+        // 目录下发 meta 缺席护栏（6.0.2，ADR-009 账本完备性同源防线）：目录每
+        // namespace 必有 meta（显示名/i18n 覆盖/租户 pack 过滤的全域前提——宿主
+        // e2e 门禁已立不变式）。仅 dev 警告，不抛错不改下发内容（缺省回退不变）。
+        if (!this.packMetas.has(ns)) {
+          console.warn(
+            `[zen-udf] namespace "${ns}" has no pack meta — ` +
+              `call setPackMeta() or register via pack({ meta }) to join the ` +
+              `catalog ledger (origin/version required).`,
+          );
+        }
         nsObj = {
           type: "namespace",
           // 目录显示名分离（6.0.1）：title=展示层（pack meta 可覆盖，locale 中立

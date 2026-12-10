@@ -1,4 +1,4 @@
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 
 import { UdfRegistry } from "./register.ts";
 
@@ -56,6 +56,41 @@ describe("UdfRegistry namespace collision（U3 起跨名硬失败）", () => {
     );
     expect(manager.udfFunctionSchema("tool_a")?.namespace).toBe("pack-ns");
     expect(manager.udfFunctionSchema("tool_b")?.namespace).toBe("pack-ns");
+  });
+});
+
+describe("目录下发 meta 缺席护栏（6.0.2·ADR-009 账本完备性）", () => {
+  test("裸注册无 meta → 目录下发时 console.warn；setPackMeta 后 → 无警告", () => {
+    const manager = new UdfRegistry();
+    manager.registerTools(
+      [
+        {
+          name: "bare_probe",
+          description: "探针",
+          parametersSchema: { properties: {}, title: "bare_probe", type: "object" },
+          returnsSchema: { type: "null" },
+          fn: () => null,
+        },
+      ],
+      "bare-ns",
+    );
+
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      // 裸 namespace：一次归组一次警告，点名 namespace 与补救路径
+      manager.udfFunctionSchemaNamespaces();
+      expect(warnSpy).toHaveBeenCalledTimes(1);
+      expect(String(warnSpy.mock.calls[0]?.[0])).toContain('"bare-ns"');
+      expect(String(warnSpy.mock.calls[0]?.[0])).toContain("setPackMeta");
+
+      // 账本补齐后：同一下发零新增警告（不变式满足）
+      warnSpy.mockClear();
+      manager.setPackMeta("bare-ns", { origin: "extension", version: "1.0.0" });
+      manager.udfFunctionSchemaNamespaces();
+      expect(warnSpy).not.toHaveBeenCalled();
+    } finally {
+      warnSpy.mockRestore();
+    }
   });
 });
 
