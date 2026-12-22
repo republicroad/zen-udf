@@ -205,6 +205,28 @@ http_handler 不接线（脚本零出站原语）。业界对照：Chrome host_p
 networkAccess / Deno allow-net（声明式 allowlist + deny-by-default 同族）；OWASP SSRF
 加固三件（deny-all ✓ / 解析后 IP 复检与禁重定向 = 层 1 后续加固项）。
 
+**决策缓存写意图（7.1.0）**：注册主形态 = `upsertDecisionWithCacheKey(key,
+content, rev?, opts?)`——缺省 create-or-replace；`opts.ifNotExists`
+（create-only）/ `opts.ifExists`（update-only）为 Redis SET NX/XX 同款意图旗标
+（互斥，双旗标 INVALID_PARAM；**旗标优先于短路**）；content-hash 短路 = 同
+(key, rev) 键序归一化比对未变 → 复用编译实例零重建（"仅规则修改时重新反序列化"
+——OTel Baggage/`kubectl apply` 同族）。create/update 为 @deprecated 旗标
+delegate（message 逐字，8.0.0 物理删除）。
+
+**ZdfError 码目录（7.1.0，8 码）**：SUB_DECISION_NOT_REGISTERED /
+DECISION_NOT_FOUND / ALREADY_EXISTS / NOT_EXISTS / INVALID_PARAM /
+NAME_CONFLICT / NOT_REGISTERED / MISSING_PARTITION——决策缓存与注册路径全量
+结构化错误（extends Error，message 兼容；宿主 instanceof 分支处置）。
+
+**SubDecisionLoader（loader 函数形态契约类型，7.1.0 显式化）**：给 key 返回
+object | Buffer | ZenDecisionContent（引擎归一化为图对象）；返 null/undefined
+= 子决策未注册（SUB_DECISION_NOT_REGISTERED）。语义纪律：loader 闭包自持上下文
+（宿主实例查询面勿混入——取面用 getDecisionEntry）。
+
+**多实例哨兵（7.1.0 版本戳升级）**：globalThis 旗标 = 版本戳，第二副本加载期
+warn 带双版本对；`ZDF_STRICT_SINGLETON=1`（env，加载期唯一生效通道）时
+throw——测试/CI 硬失败通道，生产缺省 warn 不变。
+
 ## 7. Conformance 协议
 
 - **fixtures 格式**（语言中立 JSON）：

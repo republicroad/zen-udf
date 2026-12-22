@@ -9,7 +9,10 @@ export type ZdfErrorCode =
   | "DECISION_NOT_FOUND"
   | "ALREADY_EXISTS"
   | "NOT_EXISTS"
-  | "INVALID_PARAM";
+  | "INVALID_PARAM"
+  | "NAME_CONFLICT"
+  | "NOT_REGISTERED"
+  | "MISSING_PARTITION";
 
 export class ZdfError extends Error {
   readonly code: ZdfErrorCode;

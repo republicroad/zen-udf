@@ -11,6 +11,24 @@ import type { CircuitBreaker } from "./breaker.ts";
 import { type CacheMetricsSnapshot, DecisionCache } from "./decision-cache.ts";
 import { type ExecContext, getExecContext, runWithExecContext } from "./exec-context.ts";
 import { ZdfError } from "./errors.ts";
+
+/**
+ * 键序归一化递归序列化（7.1.0 重引入，observe-memo 时代同款）：upsert content-hash
+ * 短路的比对基准。同构 JSON 经 DB 往返/序列化路径键序漂移——朴素 JSON.stringify
+ * 会误判"变了"触发假重建，必须键序归一化后比对。
+ */
+function stableStringifyValue(v: unknown): unknown {
+  if (Array.isArray(v)) return v.map(stableStringifyValue);
+  if (v !== null && typeof v === "object") {
+    return Object.fromEntries(
+      Object.entries(v as Record<string, unknown>)
+        .map(([k, x]) => [k, stableStringifyValue(x)] as [string, unknown])
+        .sort((a, b) => (a[0] < b[0] ? -1 : 1)),
+    );
+  }
+  return v;
+}
+const stableStringify = (v: unknown): string => JSON.stringify(stableStringifyValue(v));
 import { asTypedValueEnvelope, type TypedValueEnvelope } from "./instances/envelope.ts";
 import { buildInstanceSchedule, type ExprAstItem, extractInstanceRefs } from "./instances/plan.ts";
 import { substituteInstanceRefs } from "./instances/substitute.ts";
@@ -47,6 +65,30 @@ interface EvaluateResponse {
 }
 
 /** DecisionRuntime 构造项：zen-engine 原生 options + 实例级 UDF 注册表 + L1 缓存配置 */
+/**
+ * upsert 写意图旗标（7.1.0，Redis SET NX/XX 同款）：互斥，双 true = INVALID_PARAM。
+ * 缺省（无旗标）= create-or-replace。
+ */
+export interface UpsertDecisionOptions {
+  /** create-only：已存在 → ZdfError ALREADY_EXISTS——create 排他防御承接 */
+  ifNotExists?: boolean;
+  /** update-only：不存在 → ZdfError NOT_EXISTS——update 排他防御承接 */
+  ifExists?: boolean;
+}
+
+/**
+ * 子决策 loader 契约类型（7.1.0 显式化——§10.8 裁定仅函数形态；static/fs/zip
+ * 对象形态为引擎原生内容源，保留在 ZenEngineOptions["loader"] 内联联合中）。
+ * 给 key 返回图原料——三形态 object | Buffer | ZenDecisionContent
+ * （getDecision 归一化为图对象）；**返 null/undefined = 子决策未注册**
+ * （抛 ZdfError SUB_DECISION_NOT_REGISTERED）。语义纪律：loader 闭包自持
+ * 上下文（宿主实例查询面勿混入——getDecisionCache(key).content 误用教训，
+ * 取面用 getDecisionEntry）。
+ */
+export type SubDecisionLoader = (
+  key: string,
+) => object | Buffer | ZenDecisionContent | Promise<object | Buffer | ZenDecisionContent>;
+
 export interface DecisionRuntimeOptions extends Omit<ZenEngineOptions, "customHandler" | "loader"> {
   /** 缺省回落 globalUdfRegistry（配合 `@republicroad/zen-udf` 根导入的 reference 装载） */
   registry?: UdfRegistry;
@@ -60,7 +102,7 @@ export interface DecisionRuntimeOptions extends Omit<ZenEngineOptions, "customHa
    * 守卫史："loader returned a Promise" 为 python zen-rule 移植遗产（当时 async
    * loader 有问题），TS 侧不成立——7.0.0 摘除。
    */
-  loader?: ZenEngineOptions["loader"] | ((key: string) => object | Buffer | ZenDecisionContent | Promise<object | Buffer | ZenDecisionContent>);
+  loader?: ZenEngineOptions["loader"] | SubDecisionLoader;
   /**
    * L7/ADR-008：宿主自定义分发 handler。返回 undefined（not-handled 语义）时回落
    * 内置 UDF 分发（decline）；或显式委托 runtime.handleCustomNode（组合形态）。
@@ -155,7 +197,7 @@ function evaluateExpressionSafe(expr: string, input?: unknown): unknown {
 const assertJsonSafeInput = (input: unknown): void => {
   JSON.stringify(input, (_key, value) => {
     if (typeof value === "number" && !Number.isFinite(value)) {
-      throw new Error("[zen-udf] input contains a non-finite number (NaN/Infinity)");
+      throw new ZdfError("INVALID_PARAM", "[zen-udf] input contains a non-finite number (NaN/Infinity)");
     }
     return value;
   });
@@ -292,6 +334,55 @@ class DecisionRuntime {
     return decision;
   }
 
+  /**
+   * 幂等注册（7.1.0 主形态——写意图重设计，业界对照见 design 文档 §2.3 修订版）：
+   * 缺省 create-or-replace；ifNotExists/ifExists 旗标收窄意图（Redis SET NX/XX
+   * 同款，互斥，双旗标 = INVALID_PARAM）。content-hash 短路：同 (key, rev) 且
+   * content 未变（键序归一化深比对——stableStringify）→ 返回缓存编译实例零重建
+   * （zen-rule 核心意图「仅规则修改时才重新反序列化」的延续；比对双侧统一归一化
+   * ——缓存内可能存历史 delegate 的原始形态）。旗标优先于短路：ifNotExists 下
+   * 键存在即抛（排他意图先于内容比对）。并发 upsert 同 key@rev 不同 content =
+   * last-wins（单线程同步路径无并发窗口，跨请求语义）。composeCacheKey 形态
+   * 不变：`${partition}:${key}@${rev ?? "latest"}`。
+   */
+  upsertDecisionWithCacheKey(
+    key: string,
+    content: string | object,
+    rev?: string,
+    opts?: UpsertDecisionOptions,
+  ): ZenDecision {
+    if (opts?.ifNotExists && opts?.ifExists) {
+      throw new ZdfError("INVALID_PARAM", "upsert opts: ifNotExists/ifExists are mutually exclusive", key);
+    }
+    const cacheKey = this.composeCacheKey(key, rev);
+    const cached = this.cache.get(cacheKey);
+    if (cached && opts?.ifNotExists) {
+      // 旗标优先于短路：排他意图先于内容比对
+      throw new ZdfError("ALREADY_EXISTS", `rule key:${key} is existed (upsert ifNotExists)`, key);
+    }
+    if (!cached && opts?.ifExists) {
+      throw new ZdfError("NOT_EXISTS", `rule key:${key} is not existed (upsert ifExists)`, key);
+    }
+    const contentObj = typeof content === "string" ? JSON.parse(content) : content;
+    if (cached && contentObj != null) {
+      // content-hash 短路：比对双侧统一归一化（缓存内可能存 delegate 历史原始形态）。
+      // null content 跳过短路 → buildAndCache → graphAddons DECISION_NOT_FOUND 语义。
+      const incoming = DecisionRuntime.normalizeLoaderContent(contentObj, key);
+      const stored = DecisionRuntime.normalizeLoaderContent(cached.content, key);
+      if (stableStringify(incoming) === stableStringify(stored)) {
+        return cached.decision;
+      }
+    }
+    return this.buildAndCache(cacheKey, contentObj, key);
+  }
+
+  /**
+   * 创建决策（注册到 L1 缓存键）。
+   *
+   * @deprecated 7.1.0：改用 `upsertDecisionWithCacheKey(key, content, rev, { ifNotExists: true })`
+   * （写意图合一，Redis SET NX 同款）。本 delegate 保留既有存在性预检与 message
+   * 逐字（宿主断言兼容），8.0.0 物理删除。
+   */
   createDecisionWithCacheKey(key: string, content: string | object, rev?: string): ZenDecision {
     const cacheKey = this.composeCacheKey(key, rev);
     if (this.cache.has(cacheKey)) {
@@ -301,9 +392,15 @@ class DecisionRuntime {
         key,
       );
     }
-    return this.buildAndCache(cacheKey, content, key);
+    return this.upsertDecisionWithCacheKey(key, content, rev, { ifNotExists: true });
   }
 
+  /**
+   * 覆写决策（键必须已存在）。
+   *
+   * @deprecated 7.1.0：改用 `upsertDecisionWithCacheKey(key, content, rev, { ifExists: true })`。
+   * 本 delegate 保留既有存在性预检与 message 逐字（宿主断言兼容），8.0.0 物理删除。
+   */
   updateDecisionWithCacheKey(key: string, content: string | object, rev?: string): ZenDecision {
     const cacheKey = this.composeCacheKey(key, rev);
     if (!this.cache.has(cacheKey)) {
@@ -313,7 +410,7 @@ class DecisionRuntime {
         key,
       );
     }
-    return this.buildAndCache(cacheKey, content, key);
+    return this.upsertDecisionWithCacheKey(key, content, rev, { ifExists: true });
   }
 
   /**
@@ -369,7 +466,11 @@ class DecisionRuntime {
     // zen-engine 2.0：loader 为「函数 | static/fs/zip 对象」四形联合——对象形态
     // 无键解析语义（决策须经本仓 createDecision* 管线过 graphAddons）
     if (typeof loader !== "function") {
-      throw new Error("decision " + key + " not found, please use createDecisionWithCacheKey");
+      throw new ZdfError(
+        "DECISION_NOT_FOUND",
+        "decision " + key + " not found, please use createDecisionWithCacheKey",
+        key,
+      );
     }
     const content = DecisionRuntime.normalizeLoaderContent(await loader(key), key);
     const startedAt = this.cache.markBuildStart();
@@ -411,7 +512,8 @@ class DecisionRuntime {
   private requirePartitionContext(): void {
     if (!this.requirePartition) return;
     if (this.partitionOf(getExecContext()) === undefined) {
-      throw new Error(
+      throw new ZdfError(
+        "MISSING_PARTITION",
         "[zen-udf] missing exec context partition — provide partitionKey extractor or wrap the call with partition-bearing meta",
       );
     }

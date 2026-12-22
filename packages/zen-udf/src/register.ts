@@ -231,13 +231,17 @@ class UdfRegistry {
       }
     }
     if (name !== namespace && existingNamespaces.has(name)) {
-      throw new Error(
+      throw new ZdfError(
+        "NAME_CONFLICT",
         `[udf] 函数 '${name}' 与现有 namespace 同名：裸 kind 解析时 namespace 优先，函数锁定 kind 不可达（force 可显式接管）`,
+        name,
       );
     }
     if (name !== namespace && [...this.functions.keys()].some((fnName) => fnName === namespace)) {
-      throw new Error(
+      throw new ZdfError(
+        "NAME_CONFLICT",
         `[udf] namespace '${namespace}' 与现有函数同名：其中函数的裸 kind 解析将命中 namespace（force 可显式接管）`,
+        namespace,
       );
     }
   }
@@ -252,11 +256,11 @@ class UdfRegistry {
   ): void {
     const name = nameOverride ?? fn.name;
     if (!name) {
-      throw new Error("Function must have a name to register");
+      throw new ZdfError("INVALID_PARAM", "Function must have a name to register");
     }
     const reserved = reservedNamespaceViolation(namespace);
     if (reserved) {
-      throw new Error(`[udf] ${reserved}`);
+      throw new ZdfError("INVALID_PARAM", `[udf] ${reserved}`, namespace);
     }
     if (!options?.force) {
       this.assertNoNamespaceCollision(name, namespace);
@@ -501,7 +505,7 @@ class UdfRegistry {
   async call(udfName: string, kwargs?: Record<string, unknown>, callCtx?: ToolContext): Promise<unknown> {
     const entry = this.functions.get(udfName);
     if (!entry) {
-      throw new Error(`Function '${udfName}' is not registered in UdfRegistry`);
+      throw new ZdfError("NOT_REGISTERED", `Function '${udfName}' is not registered in UdfRegistry`, udfName);
     }
     const result = entry.fn(kwargs ?? {}, callCtx && { ...callCtx, namespace: entry.schema.namespace });
     return result instanceof Promise ? await result : result;
@@ -561,16 +565,18 @@ class UdfRegistry {
     for (const t of entry.tools) {
       const namespace = t.namespace ?? fallbackNs;
       if (!namespace) {
-        throw new Error(`[udf] tool '${t.name}' requires a namespace (or pack id)`);
+        throw new ZdfError("INVALID_PARAM", `[udf] tool '${t.name}' requires a namespace (or pack id)`, t.name);
       }
       const reserved = reservedNamespaceViolation(namespace);
       if (reserved) {
-        throw new Error(`[udf] ${reserved}`);
+        throw new ZdfError("INVALID_PARAM", `[udf] ${reserved}`, namespace);
       }
       const existing = this.functions.get(t.name);
       if (existing && !t.overwrite) {
-        throw new Error(
+        throw new ZdfError(
+          "NAME_CONFLICT",
           `[udf] tool '${t.name}' already registered by namespace '${existing.schema.namespace}' (declare overwrite: true to take over)`,
+          t.name,
         );
       }
       if (t.meta) {
@@ -890,7 +896,7 @@ export function createUdfRuntime(options: CreateUdfRuntimeOptions = {}): UdfRegi
       }
     }
     if (errors.length > 0) {
-      throw new Error(`[udf] invalid UdfPack '${pack.namespace}': ${errors.join("; ")}`);
+      throw new ZdfError("INVALID_PARAM", `[udf] invalid UdfPack '${pack.namespace}': ${errors.join("; ")}`, pack.namespace);
     }
     seenPackNamespaces.add(pack.namespace);
     for (const tool of pack.tools) {

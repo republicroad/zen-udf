@@ -42,10 +42,23 @@ const runtime = new DecisionRuntime({
 });
 
 await runWithExecContext({ meta: { tenantId: 't-1', userId: 'u-1' } }, async () => {
-  runtime.createDecisionWithCacheKey('fraud-model', graphJson, 'v3');
+  runtime.upsertDecisionWithCacheKey('fraud-model', graphJson, 'v3'); // 幂等注册（7.1.0 主形态）
   const result = await runtime.evaluateAsync('fraud-model', { deviceId: 'dev-9' }, undefined, 'v3');
 });
 ```
+
+## 决策缓存写意图（7.1.0）
+
+注册主形态 = **upsert**（缺省 create-or-replace，幂等）：
+
+- `upsertDecisionWithCacheKey(key, content, rev?, opts?)`——`opts.ifNotExists`（create-only，防覆盖）/
+  `opts.ifExists`（update-only，防孤儿）为 Redis SET NX/XX 同款意图旗标（互斥）；**旗标优先于短路**
+- **content-hash 短路**：同 (key, rev) 且 content 未变（键序归一化比对）→ 返回缓存编译实例零重建
+  （"仅规则修改时才重新反序列化"——实例级缓存的核心纪律；短路可在 metricsSink 的 builds 零增长上观测）
+- `createDecisionWithCacheKey` / `updateDecisionWithCacheKey` @deprecated（旗标 delegate，message 兼容，8.0.0 物理删除）
+- 错误全量 `ZdfError`（8 码目录：SUB_DECISION_NOT_REGISTERED / DECISION_NOT_FOUND / ALREADY_EXISTS /
+  NOT_EXISTS / INVALID_PARAM / NAME_CONFLICT / NOT_REGISTERED / MISSING_PARTITION——instanceof 分支处置）
+- loader 契约类型 `SubDecisionLoader`（函数形态显式化；返 null/undefined = 子决策未注册）
 
 ## 理想态 API（tool()/pack()/createUdfRuntime）
 
@@ -85,7 +98,7 @@ const result = await runtime.call('credit.score', { income: 8000 });
 - `ExecContext { meta }`：纯数据面——租户身份等约定键住 meta（宿主自维护）；分区隔离经 runtime 的 partitionKey 提取器（宿主从 meta 派生，可选 requirePartition 门）
 - 注册是 deploy-time 静态行为；租户差异经 meta + 端口解析
 - 编译产物租户无关（同分区同模型共享缓存），数据面分区相关
-- **依赖收敛**：zen-udf 必须单实例——依赖树多副本会导致 `globalUdfRegistry` 注册面分裂（加载期有哨兵 warn 直指根因；宿主 overrides/lock 收敛）
+- **依赖收敛**：zen-udf 必须单实例——依赖树多副本会导致 `globalUdfRegistry` 注册面分裂（加载期哨兵 warn 带**双版本对**直指根因；`ZDF_STRICT_SINGLETON=1` 时 CI 硬失败 throw；宿主 overrides/lock 收敛）
 
 ## 宿主集成实例
 
@@ -95,6 +108,7 @@ const result = await runtime.call('credit.score', { income: 8000 });
 
 - [ExecContext 宿主元数据通道（meta bag）](../../docs/design/zen-udf-exec-context-meta.md)
 - [批次 166 · passThrough 衰减排查方案](../../docs/design/zen-udf-batch166-passthrough-attenuation.md)
+- [decideNode 框架原生算子设计稿（planned）](../../docs/design/zen-udf-decidenode-operator.md)
 - [`$` 解析机制与作用域边界](../../docs/dollar-scope-decision.md)
 - [宿主函数指南](../../docs/host-functions-guide.md)
 - [包内命名规范](../../docs/naming.md)

@@ -1,8 +1,8 @@
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 
 import { DecisionRuntime } from "./engine.ts";
 import { ZdfError } from "./errors.ts";
-import { UdfRegistry } from "./register.ts";
+import { createUdfRuntime, UdfRegistry } from "./register.ts";
 
 /**
  * ZdfError 结构化错误收编（7.0.1）+ getDecisionEntry 双列取 + 双实例哨兵旗标。
@@ -120,9 +120,124 @@ describe("getDecisionEntry 双列一次取（7.0.1）", () => {
 });
 
 describe("双实例哨兵（依赖分裂防御）", () => {
-  test("模块加载后 globalThis 旗标置位（第二副本加载期据此 warn）", async () => {
-    await import("./index.ts");
-    const g = globalThis as unknown as { __zen_udf_instance_loaded?: boolean };
-    expect(g.__zen_udf_instance_loaded).toBe(true);
+  test("模块加载后 globalThis 旗标 = 版本戳（第二副本加载期据此 warn/throw）", async () => {
+    const idx = await import("./index.ts");
+    const g = globalThis as unknown as { __zen_udf_instance_loaded?: string };
+    expect(g.__zen_udf_instance_loaded).toBe(idx.ZEN_UDF_VERSION);
+  });
+
+  test("strict 模式：ZDF_STRICT_SINGLETON=1 时第二副本加载 throw（双版本对消息）", async () => {
+    const g = globalThis as unknown as { __zen_udf_instance_loaded?: string };
+    g.__zen_udf_instance_loaded = "7.0.1"; // 模拟第一副本（旧版本）
+    const prevEnv = process.env.ZDF_STRICT_SINGLETON;
+    process.env.ZDF_STRICT_SINGLETON = "1";
+    vi.resetModules();
+    try {
+      const strictSpec = "./index.ts?strict";
+      await expect(import(strictSpec)).rejects.toThrow(/7\.0\.1 vs \d+\.\d+\.\d+/);
+    } finally {
+      if (prevEnv === undefined) delete process.env.ZDF_STRICT_SINGLETON;
+      else process.env.ZDF_STRICT_SINGLETON = prevEnv;
+      vi.resetModules();
+    }
+  });
+});
+
+describe("B2 错误收编（7.1.0·message 逐字·十二处全量）", () => {
+  test("engine：loader 对象形态 → DECISION_NOT_FOUND", async () => {
+    const runtime = new DecisionRuntime({
+      registry: new UdfRegistry(),
+      loader: { type: "static", content: {} },
+    });
+    await expect(runtime.getDecision("x")).rejects.toMatchObject({
+      code: "DECISION_NOT_FOUND",
+      key: "x",
+    });
+  });
+
+  test("engine：NaN/Infinity 输入 → INVALID_PARAM", async () => {
+    const runtime = new DecisionRuntime({ registry: new UdfRegistry() });
+    await expect(runtime.evaluateAsync("any", { x: NaN })).rejects.toMatchObject({
+      code: "INVALID_PARAM",
+    });
+  });
+
+  test("engine：requirePartition 缺分区 → MISSING_PARTITION", async () => {
+    const runtime = new DecisionRuntime({ registry: new UdfRegistry(), requirePartition: true });
+    await expect(runtime.evaluateAsync("k", {})).rejects.toMatchObject({ code: "MISSING_PARTITION" });
+  });
+
+  test("register：函数↔namespace 双向撞名 → NAME_CONFLICT", () => {
+    const manager = new UdfRegistry();
+    manager.registerFunction(() => null, "counter", undefined, "rate_1h");
+    try {
+      manager.registerFunction(() => null, "debug", undefined, "counter");
+      expect.unreachable();
+    } catch (e) {
+      expect((e as ZdfError).code).toBe("NAME_CONFLICT");
+    }
+    try {
+      manager.registerFunction(() => null, "rate_1h", undefined, "other");
+      expect.unreachable();
+    } catch (e) {
+      expect((e as ZdfError).code).toBe("NAME_CONFLICT");
+    }
+  });
+
+  test("register：overwrite 闸 → NAME_CONFLICT", () => {
+    const manager = new UdfRegistry();
+    manager.registerFunction(() => null, "owned_fn", undefined, "ns_a");
+    try {
+      manager.registerTools(
+        [{ name: "owned_fn", description: "x", parametersSchema: { properties: {}, title: "owned_fn", type: "object" }, fn: () => null }],
+        "ns_b",
+      );
+      expect.unreachable();
+    } catch (e) {
+      expect((e as ZdfError).code).toBe("NAME_CONFLICT");
+    }
+  });
+
+  test("register：函数未注册 → NOT_REGISTERED", async () => {
+    const manager = new UdfRegistry();
+    await expect(manager.call("ghost_fn", {})).rejects.toMatchObject({
+      code: "NOT_REGISTERED",
+      key: "ghost_fn",
+    });
+  });
+
+  test("register：无名/reserved/缺 namespace/invalid pack → INVALID_PARAM ×4", () => {
+    const manager = new UdfRegistry();
+    // 无名（匿名函数表达式）
+    expect(() =>
+      manager.registerFunction(function () {
+        return null;
+      }, "ns"),
+    ).toThrow(ZdfError);
+    try {
+      manager.registerFunction(function anon_probe() {
+        return null;
+      }, "zen.probe");
+      expect.unreachable();
+    } catch (e) {
+      expect((e as ZdfError).code).toBe("INVALID_PARAM");
+    }
+    try {
+      manager.register({
+        // 无 id 且工具无 namespace → fallbackNs 缺失 → INVALID_PARAM（register.ts :564 收编点）
+        tools: [{ name: "no_ns_fn", description: "x", run: () => ({}) } as never],
+      });
+      expect.unreachable();
+    } catch (e) {
+      expect((e as ZdfError).code).toBe("INVALID_PARAM");
+    }
+    try {
+      createUdfRuntime({
+        packs: [{ namespace: "bad", tools: [{ name: "t", fn: undefined as never }] }],
+      });
+      expect.unreachable();
+    } catch (e) {
+      expect((e as ZdfError).code).toBe("INVALID_PARAM");
+    }
   });
 });
