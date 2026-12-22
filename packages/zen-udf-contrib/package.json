@@ -19,7 +19,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@republicroad/zen-udf": "^6.0.0",
+    "@republicroad/zen-udf": "^7.0.0",
     "@sinclair/typebox": "0.34.38"
   },
   "devDependencies": {

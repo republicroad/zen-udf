@@ -161,3 +161,43 @@ describe("DecisionRuntime 实例注入（U3）", () => {
     expect(out?.userInUdf).toBe("u-9");
   });
 });
+
+describe("graph 内容 null 防御（6.0.3）", () => {
+  test("createDecisionWithCacheKey(content null) → 明确报 decision not found for key（键穿线，非 TypeError）", () => {
+    const runtime = new DecisionRuntime({ registry: new UdfRegistry() });
+    expect(() => runtime.createDecisionWithCacheKey("k-null", null as never)).toThrow(
+      /decision not found for key: k-null/,
+    );
+    // update 路径：键须先存在（缓存存在性检查先于 build），再以 null content 更新
+    runtime.createDecisionWithCacheKey("k-upd", graph);
+    expect(() => runtime.updateDecisionWithCacheKey("k-upd", null as never)).toThrow(
+      /decision not found for key: k-upd/,
+    );
+    // 裸 createDecision 无键上下文：同护栏（(unknown) 占位）
+    expect(() => runtime.createDecision(null as never)).toThrow(/decision not found for key: \(unknown\)/);
+    // JSON 字符串形态 "null"：parse 后同路径
+    expect(() => runtime.createDecision("null", "k-str")).toThrow(/decision not found for key: k-str/);
+  });
+
+  test("getDecision：loader 返回 null → 子决策未注册语义（键在消息内）", async () => {
+    // 7.0.0 守卫退役：getDecision async 化——sync/async loader 双形态 await 通吃，
+    // null 断言改 rejects 形态（sync throw 断言随守卫一并退役）
+    const runtime = new DecisionRuntime({ registry: new UdfRegistry(), loader: (() => null) as never });
+    await expect(runtime.getDecision("missing-sub")).rejects.toThrow(/子决策未注册/);
+    await expect(runtime.getDecision("missing-sub")).rejects.toThrow(/"missing-sub"/);
+    // loader 有内容：既有行为不受影响（构建并缓存）
+    let loads = 0;
+    const okRuntime = new DecisionRuntime({
+      registry: new UdfRegistry(),
+      loader: (() => {
+        loads += 1;
+        return graph;
+      }) as never,
+    });
+    expect(await okRuntime.getDecision("present-sub")).toBeDefined();
+    expect(loads).toBe(1);
+    // 二次命中缓存，loader 不再回调
+    expect(await okRuntime.getDecision("present-sub")).toBeDefined();
+    expect(loads).toBe(1);
+  });
+});

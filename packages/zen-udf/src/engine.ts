@@ -46,9 +46,19 @@ interface EvaluateResponse {
 }
 
 /** DecisionRuntime 构造项：zen-engine 原生 options + 实例级 UDF 注册表 + L1 缓存配置 */
-export interface DecisionRuntimeOptions extends Omit<ZenEngineOptions, "customHandler"> {
+export interface DecisionRuntimeOptions extends Omit<ZenEngineOptions, "customHandler" | "loader"> {
   /** 缺省回落 globalUdfRegistry（配合 `@republicroad/zen-udf` 根导入的 reference 装载） */
   registry?: UdfRegistry;
+  /**
+   * 子决策 loader（7.0.0 拓宽——守卫退役）：**sync/async 函数双形态** + 引擎原生
+   * static/fs/zip 对象形态。TS 实证两模式真相：引擎内核 TSFN 对返回值做
+   * Promise.then（sync 返回值 oneshot canceled 崩），async 无恙——构造期桥对内核
+   * 统一 async（sync 宿主无感），getDecision await 双形态通吃。内容允许
+   * object | Buffer | ZenDecisionContent（getDecision 归一化为图对象）。
+   * 守卫史："loader returned a Promise" 为 python zen-rule 移植遗产（当时 async
+   * loader 有问题），TS 侧不成立——7.0.0 摘除。
+   */
+  loader?: ZenEngineOptions["loader"] | ((key: string) => object | Buffer | ZenDecisionContent | Promise<object | Buffer | ZenDecisionContent>);
   /**
    * L7/ADR-008：宿主自定义分发 handler。返回 undefined（not-handled 语义）时回落
    * 内置 UDF 分发（decline）；或显式委托 runtime.handleCustomNode（组合形态）。
@@ -219,15 +229,36 @@ class DecisionRuntime {
     } else {
       installedHandler = (request) => this.handleCustomNode(request);
     }
-    // engine 视角的 handler 永不返回 undefined（decline 已回落内置），类型随之收窄
-    const engineOptions: ZenEngineOptions = { ...options, customHandler: installedHandler };
-    this.options = engineOptions;
+    // engine 视角的 handler 永不返回 undefined（decline 已回落内置），类型随之收窄。
+    // loader 归一化桥（7.0.0）：内核 TSFN 对 loader 返回值做 Promise.then——sync
+    // 返回值直接崩（LoaderError: oneshot canceled，实证）。宿主 sync/async 双形态
+    // 统一包 async 供内核；内容经 normalizeLoaderContent 归一化（子决策未注册语义
+    // 两路径一致）后 Buffer 化（内核 serde 契约）。this.options 保留宿主原始 loader
+    // 供 getDecision await（sync 宿主无感）。
+    const { loader: hostLoader, ...restOptions } = options;
+    const engineOptions: ZenEngineOptions = { ...restOptions, customHandler: installedHandler };
+    if (typeof hostLoader === "function") {
+      engineOptions.loader = async (key: string) => {
+        // graphAddons 预处理（D1 立法）：内核取 content 自建子图不过 getDecision
+        // 管线——桥内补齐 graphAddons（expr_asts 预编译 / passThrough 缺省 /
+        // __meta__ 命名空间），否则子图 customNode 静默空转（schedule 空）。幂等
+        // （createDecision 二次处理同值）。
+        const content = this.graphAddons(
+          DecisionRuntime.normalizeLoaderContent(await hostLoader(key), key) as GraphContent,
+          key,
+        );
+        return Buffer.from(JSON.stringify(content));
+      };
+    } else if (hostLoader !== undefined) {
+      engineOptions.loader = hostLoader;
+    }
+    this.options = { ...engineOptions, loader: hostLoader } as DecisionRuntimeOptions;
     this.engine = new ZenEngine(engineOptions);
   }
 
-  createDecision(content: string | object): ZenDecision {
+  createDecision(content: string | object, key?: string): ZenDecision {
     const contentObj = typeof content === "string" ? JSON.parse(content) : content;
-    const enhanced = this.graphAddons(contentObj);
+    const enhanced = this.graphAddons(contentObj, key);
     const decisionContent = new ZenDecisionContent(enhanced);
     return this.engine.createDecision(decisionContent);
   }
@@ -251,9 +282,9 @@ class DecisionRuntime {
     return ck;
   }
 
-  private buildAndCache(cacheKey: string, content: string | object): ZenDecision {
+  private buildAndCache(cacheKey: string, content: string | object, key?: string): ZenDecision {
     const startedAt = this.cache.markBuildStart();
-    const decision = this.createDecision(content);
+    const decision = this.createDecision(content, key);
     this.cache.markBuildEnd(startedAt);
     this.cache.set(cacheKey, { decision, content });
     return decision;
@@ -266,7 +297,7 @@ class DecisionRuntime {
         "rule key:" + key + " is existed, if confirm to overwrite this key, please use updateDecisionWithCacheKey",
       );
     }
-    return this.buildAndCache(cacheKey, content);
+    return this.buildAndCache(cacheKey, content, key);
   }
 
   updateDecisionWithCacheKey(key: string, content: string | object, rev?: string): ZenDecision {
@@ -274,7 +305,7 @@ class DecisionRuntime {
     if (!this.cache.has(cacheKey)) {
       throw new Error("rule key:" + key + " is not existed, please use createDecisionWithCacheKey");
     }
-    return this.buildAndCache(cacheKey, content);
+    return this.buildAndCache(cacheKey, content, key);
   }
 
   deleteDecisionWithCacheKey(key: string, rev?: string): void {
@@ -285,25 +316,52 @@ class DecisionRuntime {
     this.cache.delete(cacheKey);
   }
 
-  getDecision(key: string, rev?: string): ZenDecision {
+  /**
+   * loader 内容归一化（7.0.0）：loader 契约允许 object | Buffer | ZenDecisionContent
+   * 三形态——createDecision 只吃 string|object。null/undefined 报「子决策未注册」
+   * （6.0.3 语义保持，键在消息内宿主 e2e 可断言）；Buffer/ZenDecisionContent 解析
+   * 为图对象（Buffer 直喂 createDecision 会 JSON.stringify 成 {type:'Buffer',...}
+   * 垃圾图——存量潜在 bug 一并修复）。
+   */
+  private static normalizeLoaderContent(c: unknown, key: string): object {
+    if (c == null) {
+      throw new Error(
+        `sub-decision not registered: decision "${key}"（子决策未注册——loader 未返回图内容）`,
+      );
+    }
+    if (Buffer.isBuffer(c)) {
+      return JSON.parse(c.toString("utf8")) as object;
+    }
+    if (typeof (c as { toBuffer?: unknown })?.toBuffer === "function") {
+      return JSON.parse((c as ZenDecisionContent).toBuffer().toString("utf8")) as object;
+    }
+    return c as object;
+  }
+
+  /**
+   * 决策解析（7.0.0 async 化）：sync/async loader 双形态通吃——守卫退役
+   * （"loader returned a Promise" 为 python zen-rule 移植遗产；TS 实证 async 无恙
+   * 而两模式互斥死结在守卫本身：sync loader 传引擎内核 oneshot canceled 崩 /
+   * async loader 被本守卫拒——构造期桥已对内核统一 async，此处 await 双形态）。
+   * 分区键在入口同步段捕获（ALS 内），跨 await 不丢失。
+   */
+  async getDecision(key: string, rev?: string): Promise<ZenDecision> {
     const cacheKey = this.composeCacheKey(key, rev);
     const cached = this.cache.get(cacheKey);
     if (cached) {
       return cached.decision;
     }
     const loader = this.options.loader;
-    // zen-engine 2.0：loader 为「函数 | static/fs/zip 对象」四形联合——本仓仅支持同步函数形态
+    // zen-engine 2.0：loader 为「函数 | static/fs/zip 对象」四形联合——对象形态
+    // 无键解析语义（决策须经本仓 createDecision* 管线过 graphAddons）
     if (typeof loader !== "function") {
       throw new Error("decision " + key + " not found, please use createDecisionWithCacheKey");
     }
-    const decisionContent = loader(key);
-    if (decisionContent instanceof Promise) {
-      throw new Error("loader returned a Promise; only sync loaders are supported for now");
-    }
+    const content = DecisionRuntime.normalizeLoaderContent(await loader(key), key);
     const startedAt = this.cache.markBuildStart();
-    const decision = this.createDecision(decisionContent);
+    const decision = this.createDecision(content, key);
     this.cache.markBuildEnd(startedAt);
-    this.cache.set(cacheKey, { decision, content: decisionContent });
+    this.cache.set(cacheKey, { decision, content });
     return decision;
   }
 
@@ -344,7 +402,7 @@ class DecisionRuntime {
     ) => {
       this.requirePartitionContext();
       assertJsonSafeInput(ctx);
-      const decision = this.getDecision(key, rev);
+      const decision = await this.getDecision(key, rev);
       const execCtx = getExecContext();
       // OTel 桥（Y6）：宿主 otel:true 时强制上游 trace——span events 来源 =
       // 节点 traceData（批次 170：journal 通道随审计机制退役，traceData 为唯一来源）
@@ -397,7 +455,16 @@ class DecisionRuntime {
     );
   }
 
-  graphAddons(content: GraphContent): object {
+  graphAddons(content: GraphContent, key?: string): object {
+    // content null 防御（6.0.3）：deep clone（JSON.stringify(null)="null" → parse null）
+    // 后续 ruleGraph.id/nodes 访问会以裸 TypeError 崩——content 缺失属「决策不存在」
+    // 语义，明确报 decision not found for key（key 由调用链穿线；裸 createDecision
+    // 无键上下文时报 (unknown)），替代隐晦的 reading 'id' of null
+    if (content == null) {
+      throw new Error(
+        `decision not found for key: ${key ?? "(unknown)"} — graph content is null（图内容为空：子决策未注册或宿主传参缺失）`,
+      );
+    }
     const ruleGraph = JSON.parse(JSON.stringify(content)) as GraphContent;
 
     if (!ruleGraph.id) {
