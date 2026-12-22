@@ -7,7 +7,7 @@
     },
     "packages/zen-udf": {
       "name": "@republicroad/zen-udf",
-      "version": "6.0.0",
+      "version": "7.0.0",
       "dependencies": {
         "@republicroad/zen-engine": "^2.1.10",
         "@sinclair/typebox": "0.34.38",
@@ -31,7 +31,7 @@
       "name": "@republicroad/zen-udf-contrib",
       "version": "4.0.0",
       "dependencies": {
-        "@republicroad/zen-udf": "^6.0.0",
+        "@republicroad/zen-udf": "^7.0.0",
         "@sinclair/typebox": "0.34.38",
       },
       "devDependencies": {
