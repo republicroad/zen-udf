@@ -26,11 +26,10 @@ export const createRuntimeExecutor = (
 
   const ensureRegistered = (): Promise<void> => {
     registration ??= runWithExecContext({ meta: { tenantId } }, async () => {
-      try {
-        runtime.createDecisionWithCacheKey(cacheKey, options.model, rev);
-      } catch {
-        runtime.updateDecisionWithCacheKey(cacheKey, options.model, rev);
-      }
+      // upsert 单次注册（7.1.2）：create/catch/update 双步退役——deprecation 遥测
+      // G1 动态证据通道的框架自身消费点清退（verdict 复测遥测归零依赖）；语义等价
+      // 且 content 未变时短路复用编译实例（旧双步的无条件重建不再发生）
+      await runtime.upsertDecisionWithCacheKey(cacheKey, options.model, rev);
     });
     return registration;
   };

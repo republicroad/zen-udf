@@ -1,6 +1,8 @@
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 
 import { DecisionRuntime } from "./engine.ts";
+import { __resetDeprecationWarnings } from "./deprecation.ts";
+import { createRuntimeExecutor } from "./runtime-executor.ts";
 import { ZdfError } from "./errors.ts";
 import { UdfRegistry } from "./register.ts";
 
@@ -144,5 +146,31 @@ describe("delegate 兼容（create/update 降级，message 逐字）", () => {
     const entry = runtime.getDecisionEntry("k-del");
     const d2 = runtime.updateDecisionWithCacheKey("k-del", graph("v1"));
     expect(d2).toBe(entry?.decision); // update 未变内容不再无谓重建
+  });
+});
+
+describe("G1 动态证据通道框架侧闭环（7.1.2）", () => {
+  test("fixtures 执行器全流程零 deprecation warn（ensureRegistered upsert 化）", async () => {
+    __resetDeprecationWarnings();
+    const warns: string[] = [];
+    const spy = vi.spyOn(console, "warn").mockImplementation((m) => warns.push(String(m)));
+    try {
+      const runtime = makeRuntime();
+      const executor = createRuntimeExecutor(runtime, {
+        key: "probe-fixture",
+        model: graph("fixture-model"),
+        rev: "v1",
+      });
+      // 两轮夹具执行（第二轮复用已注册实例——ensureRegistered memo 路径）
+      const out1 = await executor({ name: "probe-1", input: { x: 1 } }, 0);
+      const out2 = await executor({ name: "probe-2", input: { x: 2 } }, 1);
+      expect(out1.result).toBeDefined();
+      expect(out2.result).toBeDefined();
+      // G1 动态门：框架自身流程不得触发 deprecation 遥测
+      expect(warns.filter((w) => w.includes("deprecated"))).toEqual([]);
+    } finally {
+      spy.mockRestore();
+      __resetDeprecationWarnings();
+    }
   });
 });
