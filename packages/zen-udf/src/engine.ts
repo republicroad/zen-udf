@@ -10,6 +10,7 @@ import { evaluateExpressionSync, ZenDecisionContent, ZenEngine } from "@republic
 import type { CircuitBreaker } from "./breaker.ts";
 import { type CacheMetricsSnapshot, DecisionCache } from "./decision-cache.ts";
 import { type ExecContext, getExecContext, runWithExecContext } from "./exec-context.ts";
+import { warnDeprecatedOnce } from "./deprecation.ts";
 import { ZdfError } from "./errors.ts";
 
 /**
@@ -384,6 +385,10 @@ class DecisionRuntime {
    * 逐字（宿主断言兼容），8.0.0 物理删除。
    */
   createDecisionWithCacheKey(key: string, content: string | object, rev?: string): ZenDecision {
+    warnDeprecatedOnce(
+      "createDecisionWithCacheKey",
+      "upsertDecisionWithCacheKey(key, content, rev, { ifNotExists: true })",
+    );
     const cacheKey = this.composeCacheKey(key, rev);
     if (this.cache.has(cacheKey)) {
       throw new ZdfError(
@@ -402,6 +407,10 @@ class DecisionRuntime {
    * 本 delegate 保留既有存在性预检与 message 逐字（宿主断言兼容），8.0.0 物理删除。
    */
   updateDecisionWithCacheKey(key: string, content: string | object, rev?: string): ZenDecision {
+    warnDeprecatedOnce(
+      "updateDecisionWithCacheKey",
+      "upsertDecisionWithCacheKey(key, content, rev, { ifExists: true })",
+    );
     const cacheKey = this.composeCacheKey(key, rev);
     if (!this.cache.has(cacheKey)) {
       throw new ZdfError(
@@ -418,6 +427,10 @@ class DecisionRuntime {
    * 双版本后物理删除。
    */
   deleteDecisionWithCacheKey(key: string, rev?: string): void {
+    warnDeprecatedOnce(
+      "deleteDecisionWithCacheKey",
+      "capacity eviction is host-managed (LRU capacity / idleTtlMs)",
+    );
     const cacheKey = this.composeCacheKey(key, rev);
     if (!this.cache.has(cacheKey)) {
       throw new ZdfError("NOT_EXISTS", "delete failed! rule key:" + key + " is not existed", key);
@@ -580,6 +593,7 @@ class DecisionRuntime {
     key: string,
     jobs: Array<{ input: unknown; options?: unknown; rev?: string }>,
   ): Promise<Array<{ ok: true; result: EvaluateResponse } | { ok: false; error: string }>> {
+    warnDeprecatedOnce("evaluateMany", "per-item evaluateAsync (Promise.all)");
     return Promise.all(
       jobs.map(async (job) => {
         try {

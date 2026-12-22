@@ -1,3 +1,4 @@
+import { warnDeprecatedOnce } from "./deprecation.ts";
 import { ZdfError } from "./errors.ts";
 import { asTypedValueEnvelope } from "./instances/envelope.ts";
 import type { UdfTool } from "./tool.ts";
@@ -517,6 +518,7 @@ class UdfRegistry {
    * 实现保留，双版本后物理删除。
    */
   udfFunctionSchemaTools(): unknown[] {
+    warnDeprecatedOnce("udfFunctionSchemaTools", "udfFunctionSchemaNamespaces()");
     const funcTools: unknown[] = [];
     for (const entry of this.functions.values()) {
       funcTools.push(entry.schema);
