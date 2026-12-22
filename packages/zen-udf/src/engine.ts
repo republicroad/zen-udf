@@ -10,6 +10,7 @@ import { evaluateExpressionSync, ZenDecisionContent, ZenEngine } from "@republic
 import type { CircuitBreaker } from "./breaker.ts";
 import { type CacheMetricsSnapshot, DecisionCache } from "./decision-cache.ts";
 import { type ExecContext, getExecContext, runWithExecContext } from "./exec-context.ts";
+import { ZdfError } from "./errors.ts";
 import { asTypedValueEnvelope, type TypedValueEnvelope } from "./instances/envelope.ts";
 import { buildInstanceSchedule, type ExprAstItem, extractInstanceRefs } from "./instances/plan.ts";
 import { substituteInstanceRefs } from "./instances/substitute.ts";
@@ -54,7 +55,8 @@ export interface DecisionRuntimeOptions extends Omit<ZenEngineOptions, "customHa
    * static/fs/zip 对象形态。TS 实证两模式真相：引擎内核 TSFN 对返回值做
    * Promise.then（sync 返回值 oneshot canceled 崩），async 无恙——构造期桥对内核
    * 统一 async（sync 宿主无感），getDecision await 双形态通吃。内容允许
-   * object | Buffer | ZenDecisionContent（getDecision 归一化为图对象）。
+   * object | Buffer | ZenDecisionContent（getDecision 归一化为图对象）；
+   * 返 null/undefined = 子决策未注册（抛 ZdfError SUB_DECISION_NOT_REGISTERED）。
    * 守卫史："loader returned a Promise" 为 python zen-rule 移植遗产（当时 async
    * loader 有问题），TS 侧不成立——7.0.0 摘除。
    */
@@ -293,8 +295,10 @@ class DecisionRuntime {
   createDecisionWithCacheKey(key: string, content: string | object, rev?: string): ZenDecision {
     const cacheKey = this.composeCacheKey(key, rev);
     if (this.cache.has(cacheKey)) {
-      throw new Error(
+      throw new ZdfError(
+        "ALREADY_EXISTS",
         "rule key:" + key + " is existed, if confirm to overwrite this key, please use updateDecisionWithCacheKey",
+        key,
       );
     }
     return this.buildAndCache(cacheKey, content, key);
@@ -303,15 +307,23 @@ class DecisionRuntime {
   updateDecisionWithCacheKey(key: string, content: string | object, rev?: string): ZenDecision {
     const cacheKey = this.composeCacheKey(key, rev);
     if (!this.cache.has(cacheKey)) {
-      throw new Error("rule key:" + key + " is not existed, please use createDecisionWithCacheKey");
+      throw new ZdfError(
+        "NOT_EXISTS",
+        "rule key:" + key + " is not existed, please use createDecisionWithCacheKey",
+        key,
+      );
     }
     return this.buildAndCache(cacheKey, content, key);
   }
 
+  /**
+   * @deprecated 7.0.1：生产宿主普查零调用（容量淘汰宿主自管）。实现保留，
+   * 双版本后物理删除。
+   */
   deleteDecisionWithCacheKey(key: string, rev?: string): void {
     const cacheKey = this.composeCacheKey(key, rev);
     if (!this.cache.has(cacheKey)) {
-      throw new Error("delete failed! rule key:" + key + " is not existed");
+      throw new ZdfError("NOT_EXISTS", "delete failed! rule key:" + key + " is not existed", key);
     }
     this.cache.delete(cacheKey);
   }
@@ -325,8 +337,10 @@ class DecisionRuntime {
    */
   private static normalizeLoaderContent(c: unknown, key: string): object {
     if (c == null) {
-      throw new Error(
+      throw new ZdfError(
+        "SUB_DECISION_NOT_REGISTERED",
         `sub-decision not registered: decision "${key}"（子决策未注册——loader 未返回图内容）`,
+        key,
       );
     }
     if (Buffer.isBuffer(c)) {
@@ -365,12 +379,29 @@ class DecisionRuntime {
     return decision;
   }
 
+  /**
+   * 返回 ZenDecision 编译实例（高频求值复用取面）——无 .content 列；取图 JSON
+   * 原料用 getContentCache(key)。
+   */
   getDecisionCache(key: string, rev?: string): ZenDecision | undefined {
     return this.cache.get(this.composeCacheKey(key, rev))?.decision;
   }
 
+  /** 返回图 JSON 原料——loader 重建/审计/下发取面。 */
   getContentCache(key: string, rev?: string): unknown {
     return this.cache.get(this.composeCacheKey(key, rev))?.content;
+  }
+
+  /**
+   * 双列一次取（entry 形态）：decision 编译实例 + content 原料 JSON 同返。
+   * 宿主 loader 重建/审计/下发场景一行拿全（消除 getDecisionCache/content
+   * 两 API 误用空间——2026-12 宿主误用教训：ZenDecision 无 .content 列）。
+   * 未注册返回 undefined。
+   */
+  getDecisionEntry(key: string, rev?: string): { decision: ZenDecision; content: unknown } | undefined {
+    const entry = this.cache.get(this.composeCacheKey(key, rev));
+    if (!entry) return undefined;
+    return { decision: entry.decision, content: entry.content };
   }
 
   /**
@@ -439,6 +470,9 @@ class DecisionRuntime {
   /**
    * 批量评估（AA4）：同模型多输入并发执行，逐条错误隔离（单条失败不影响他条）。
    * 每条独立走 evaluateAsync（租户上下文/审计/缓存语义与单请求完全一致）。
+   *
+   * @deprecated 7.0.1：生产宿主普查零调用（批量=宿主逐行 evaluateAsync 等价形态）。
+   * 实现保留，双版本后物理删除。
    */
   async evaluateMany(
     key: string,
@@ -461,8 +495,10 @@ class DecisionRuntime {
     // 语义，明确报 decision not found for key（key 由调用链穿线；裸 createDecision
     // 无键上下文时报 (unknown)），替代隐晦的 reading 'id' of null
     if (content == null) {
-      throw new Error(
+      throw new ZdfError(
+        "DECISION_NOT_FOUND",
         `decision not found for key: ${key ?? "(unknown)"} — graph content is null（图内容为空：子决策未注册或宿主传参缺失）`,
+        key,
       );
     }
     const ruleGraph = JSON.parse(JSON.stringify(content)) as GraphContent;

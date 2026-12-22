@@ -1,8 +1,21 @@
 // zen-udf 核心运行时：引擎适配 / UdfPack 注册表 / L1 决策缓存 / ExecContext /
 // 断路器 / 分区端口。
-// 2.0.0 起**不再内置参考域**（batteries-included 拆除）——参考域（velocity/名单/
-// http/号码/IP/identity 等 21 域）迁至 @republicroad/zen-udf-contrib，
-// 经 loadReferenceInto(registry) 显式装载（实例隔离友好）。
+// 2.0.0 起**不再内置参考域**（batteries-included 拆除）——参考域迁移至
+// @republicroad/zen-udf-contrib（独立包独立 registry，宿主按需装载/组合）。
+
+// 多实例哨兵（依赖分裂防御）：globalThis 哨兵检测依赖树中的多个 zen-udf 副本——
+// 副本各自持有独立 globalUdfRegistry（注册面分裂·宿主跨包注册静默丢失）。
+// 生产实证：宿主 overrides 强制单实例前，contrib 依赖锁 ^6 拉出 6.0.2 第二
+// 实例致九域静默消失。修复=宿主 overrides/lock 收敛单实例；哨兵让此类分裂
+// 加载期一行 warn 直指根因。
+const g = globalThis as unknown as { __zen_udf_instance_loaded?: boolean };
+if (g.__zen_udf_instance_loaded) {
+  console.warn(
+    "[zen-udf] multiple instances detected — 依赖树存在多个 zen-udf 副本，" +
+      "globalUdfRegistry 各自独立（注册面分裂）。检查宿主 overrides/lock 收敛单实例。",
+  );
+}
+g.__zen_udf_instance_loaded = true;
 
 export { type CircuitBreaker, InMemoryCircuitBreaker, NoopCircuitBreaker } from "./breaker.ts";
 export {
@@ -23,6 +36,7 @@ export {
   runWithExecContext,
 } from "./exec-context.ts";
 export { createZenExpressionEvaluator } from "./expression-evaluator.ts";
+export { type ZdfErrorCode, ZdfError } from "./errors.ts";
 export {
   type DecisionFixture,
   type DecisionTestExecutor,

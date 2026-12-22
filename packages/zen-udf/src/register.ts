@@ -1,3 +1,4 @@
+import { ZdfError } from "./errors.ts";
 import { asTypedValueEnvelope } from "./instances/envelope.ts";
 import type { UdfTool } from "./tool.ts";
 
@@ -449,8 +450,10 @@ class UdfRegistry {
     );
     if (missing.length > 0) {
       // 契约 §5.3：必填缺失 MUST NOT 静默填空（直调绕过 validate 时同样拦截）
-      throw new Error(
+      throw new ZdfError(
+        "INVALID_PARAM",
         `INVALID_PARAM: ${missing.map((m) => `${m.name} is required (position ${params.indexOf(m)})`).join("; ")}`,
+        name,
       );
     }
     const bound: Record<string, unknown> = {};
@@ -504,7 +507,11 @@ class UdfRegistry {
     return result instanceof Promise ? await result : result;
   }
 
-  /** 扁平 schema 数组(旧接口，保持兼容) */
+  /**
+   * 扁平 schema 数组(旧接口，保持兼容)。
+   * @deprecated 7.0.1：生产宿主三端点全走 udfFunctionSchemaNamespaces（普查零调用）。
+   * 实现保留，双版本后物理删除。
+   */
   udfFunctionSchemaTools(): unknown[] {
     const funcTools: unknown[] = [];
     for (const entry of this.functions.values()) {
