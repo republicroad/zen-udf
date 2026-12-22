@@ -74,7 +74,7 @@ describe("L7 customHandler 组合语义（ADR-008）", () => {
     });
 
     await runWithExecContext({ meta: { tenantId: "l7", decisionId: "d" } }, async () => {
-      runtime.createDecisionWithCacheKey("k", graph("g"), "v1");
+      runtime.upsertDecisionWithCacheKey("k", graph("g"), "v1");
       await runtime.evaluateAsync("k", { x: 7 }, undefined, "v1");
     });
 
@@ -103,7 +103,7 @@ describe("L7 customHandler 组合语义（ADR-008）", () => {
       },
     });
     await runWithExecContext({ meta: { tenantId: "l7", decisionId: "d" } }, async () => {
-      runtime.createDecisionWithCacheKey("k", graph("g"), "v1");
+      runtime.upsertDecisionWithCacheKey("k", graph("g"), "v1");
       await runtime.evaluateAsync("k", { x: 7 }, undefined, "v1");
     });
 
@@ -116,7 +116,7 @@ describe("L7 customHandler 组合语义（ADR-008）", () => {
     const { registry, spies } = makeRegistry();
     const runtime = new DecisionRuntime({ registry });
     await runWithExecContext({ meta: { tenantId: "l7", decisionId: "d" } }, async () => {
-      runtime.createDecisionWithCacheKey("k", graph("g"), "v1");
+      runtime.upsertDecisionWithCacheKey("k", graph("g"), "v1");
       await runtime.evaluateAsync("k", { x: 7 }, undefined, "v1");
     });
     expect(spies.queryCalls).toBeGreaterThanOrEqual(1);

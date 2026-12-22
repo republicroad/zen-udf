@@ -36,7 +36,7 @@ describe("V4 表达式错误脱敏（§6.7）", () => {
     }, "target");
     const runtime = new DecisionRuntime({ registry });
     await runWithExecContext({ meta: { tenantId: "t-1" } }, () => {
-      runtime.createDecisionWithCacheKey("k", graph);
+      runtime.upsertDecisionWithCacheKey("k", graph);
       return Promise.resolve();
     });
 
@@ -56,7 +56,7 @@ describe("V4 表达式错误脱敏（§6.7）", () => {
     }, "target");
     const runtime = new DecisionRuntime({ registry, sanitizer: () => "[redacted]" });
     await runWithExecContext({ meta: { tenantId: "t-1" } }, () => {
-      runtime.createDecisionWithCacheKey("k", graph);
+      runtime.upsertDecisionWithCacheKey("k", graph);
       return Promise.resolve();
     });
 

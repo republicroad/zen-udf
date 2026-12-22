@@ -64,7 +64,7 @@ describe("traceSink 事实流（5.1.0 §5.6 与 metrics 分立）", () => {
     const entries: UdfTrace[] = [];
     const rt = makeRuntime({ traceSink: (t) => entries.push({ ...t }) });
     await runWithExecContext({ meta: { tenantId: "t1" } }, async () => {
-      rt.createDecisionWithCacheKey("k1", model, "v1");
+      rt.upsertDecisionWithCacheKey("k1", model, "v1");
       await rt.evaluateAsync("k1", { x: 7 }, undefined, "v1");
     });
     expect(entries).toHaveLength(2);
@@ -84,7 +84,7 @@ describe("traceSink 事实流（5.1.0 §5.6 与 metrics 分立）", () => {
     const entries: UdfTrace[] = [];
     const rt = makeRuntime({ traceSink: (t) => entries.push({ ...t }) });
     await runWithExecContext({ meta: { tenantId: "t1" } }, async () => {
-      rt.createDecisionWithCacheKey("k2", model, "v1");
+      rt.upsertDecisionWithCacheKey("k2", model, "v1");
       const outcome = await rt.evaluateAsync("k2", { x: 1 }, undefined, "v1");
       expect((outcome as { trace?: unknown }).trace).toBeUndefined(); // trace:false 响应无轨迹
     });
@@ -96,7 +96,7 @@ describe("traceSink 事实流（5.1.0 §5.6 与 metrics 分立）", () => {
     const events: MetricsEvent[] = [];
     const rt = makeRuntime({ metrics: (e) => events.push(e), traceSink: (t) => entries.push(t) });
     await runWithExecContext({ meta: { tenantId: "t1" } }, async () => {
-      rt.createDecisionWithCacheKey("k3", model, "v1");
+      rt.upsertDecisionWithCacheKey("k3", model, "v1");
       await rt.evaluateAsync("k3", { x: 1 }, undefined, "v1");
     });
     expect(events).toHaveLength(2);
@@ -113,7 +113,7 @@ describe("traceSink 事实流（5.1.0 §5.6 与 metrics 分立）", () => {
   test("缺省不设 traceSink = 零行为（不 crash，不产出）", async () => {
     const rt = makeRuntime();
     await runWithExecContext({ meta: { tenantId: "t1" } }, async () => {
-      rt.createDecisionWithCacheKey("k4", model, "v1");
+      rt.upsertDecisionWithCacheKey("k4", model, "v1");
       const outcome = await rt.evaluateAsync("k4", { x: 1 }, undefined, "v1");
       expect((outcome as { result?: unknown }).result).toBeDefined();
     });
@@ -156,7 +156,7 @@ describe("traceSink 事实流（5.1.0 §5.6 与 metrics 分立）", () => {
       ],
     };
     await runWithExecContext({ meta: { tenantId: "t1" } }, async () => {
-      rt.createDecisionWithCacheKey("k5", badModel, "v1");
+      rt.upsertDecisionWithCacheKey("k5", badModel, "v1");
       await rt.evaluateAsync("k5", { x: 3 }, undefined, "v1");
     });
     expect(entries).toHaveLength(1);
@@ -201,7 +201,7 @@ describe("traceSink 事实流（5.1.0 §5.6 与 metrics 分立）", () => {
       ],
     };
     await runWithExecContext({ meta: { tenantId: "tb" } }, async () => {
-      rt.createDecisionWithCacheKey("k6", bModel, "v1");
+      rt.upsertDecisionWithCacheKey("k6", bModel, "v1");
       await rt.evaluateAsync("k6", { q: 9 }, undefined, "v1"); // 首调失败（UDF_ERROR）
       await rt.evaluateAsync("k6", { q: 9 }, undefined, "v1"); // 熔断打开（CIRCUIT_OPEN）
     });

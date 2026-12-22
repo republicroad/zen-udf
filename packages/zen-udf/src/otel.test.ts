@@ -40,7 +40,7 @@ describe("Y6 OTel 桥", () => {
 
     const runtime = makeRuntime(true);
     await runWithExecContext({ meta: { tenantId: "t-1" } }, () => {
-      runtime.createDecisionWithCacheKey("k", graph("g-otel"));
+      runtime.upsertDecisionWithCacheKey("k", graph("g-otel"));
       return Promise.resolve();
     });
     await runWithExecContext({ meta: { tenantId: "t-1" } }, () => runtime.evaluateAsync("k", { x: 3 }));
@@ -62,7 +62,7 @@ describe("Y6 OTel 桥", () => {
 
     const runtime = makeRuntime(false);
     await runWithExecContext({ meta: { tenantId: "t-1" } }, () => {
-      runtime.createDecisionWithCacheKey("k2", graph("g-nootel"));
+      runtime.upsertDecisionWithCacheKey("k2", graph("g-nootel"));
       return Promise.resolve();
     });
     await runWithExecContext({ meta: { tenantId: "t-1" } }, () => runtime.evaluateAsync("k2", { x: 1 }));

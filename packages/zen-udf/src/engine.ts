@@ -10,7 +10,6 @@ import { evaluateExpressionSync, ZenDecisionContent, ZenEngine } from "@republic
 import type { CircuitBreaker } from "./breaker.ts";
 import { type CacheMetricsSnapshot, DecisionCache } from "./decision-cache.ts";
 import { type ExecContext, getExecContext, runWithExecContext } from "./exec-context.ts";
-import { warnDeprecatedOnce } from "./deprecation.ts";
 import { ZdfError } from "./errors.ts";
 
 /**
@@ -378,67 +377,6 @@ class DecisionRuntime {
   }
 
   /**
-   * 创建决策（注册到 L1 缓存键）。
-   *
-   * @deprecated 7.1.0：改用 `upsertDecisionWithCacheKey(key, content, rev, { ifNotExists: true })`
-   * （写意图合一，Redis SET NX 同款）。本 delegate 保留既有存在性预检与 message
-   * 逐字（宿主断言兼容），8.0.0 物理删除。
-   */
-  createDecisionWithCacheKey(key: string, content: string | object, rev?: string): ZenDecision {
-    warnDeprecatedOnce(
-      "createDecisionWithCacheKey",
-      "upsertDecisionWithCacheKey(key, content, rev, { ifNotExists: true })",
-    );
-    const cacheKey = this.composeCacheKey(key, rev);
-    if (this.cache.has(cacheKey)) {
-      throw new ZdfError(
-        "ALREADY_EXISTS",
-        "rule key:" + key + " is existed, if confirm to overwrite this key, please use updateDecisionWithCacheKey",
-        key,
-      );
-    }
-    return this.upsertDecisionWithCacheKey(key, content, rev, { ifNotExists: true });
-  }
-
-  /**
-   * 覆写决策（键必须已存在）。
-   *
-   * @deprecated 7.1.0：改用 `upsertDecisionWithCacheKey(key, content, rev, { ifExists: true })`。
-   * 本 delegate 保留既有存在性预检与 message 逐字（宿主断言兼容），8.0.0 物理删除。
-   */
-  updateDecisionWithCacheKey(key: string, content: string | object, rev?: string): ZenDecision {
-    warnDeprecatedOnce(
-      "updateDecisionWithCacheKey",
-      "upsertDecisionWithCacheKey(key, content, rev, { ifExists: true })",
-    );
-    const cacheKey = this.composeCacheKey(key, rev);
-    if (!this.cache.has(cacheKey)) {
-      throw new ZdfError(
-        "NOT_EXISTS",
-        "rule key:" + key + " is not existed, please use createDecisionWithCacheKey",
-        key,
-      );
-    }
-    return this.upsertDecisionWithCacheKey(key, content, rev, { ifExists: true });
-  }
-
-  /**
-   * @deprecated 7.0.1：生产宿主普查零调用（容量淘汰宿主自管）。实现保留，
-   * 双版本后物理删除。
-   */
-  deleteDecisionWithCacheKey(key: string, rev?: string): void {
-    warnDeprecatedOnce(
-      "deleteDecisionWithCacheKey",
-      "capacity eviction is host-managed (LRU capacity / idleTtlMs)",
-    );
-    const cacheKey = this.composeCacheKey(key, rev);
-    if (!this.cache.has(cacheKey)) {
-      throw new ZdfError("NOT_EXISTS", "delete failed! rule key:" + key + " is not existed", key);
-    }
-    this.cache.delete(cacheKey);
-  }
-
-  /**
    * loader 内容归一化（7.0.0）：loader 契约允许 object | Buffer | ZenDecisionContent
    * 三形态——createDecision 只吃 string|object。null/undefined 报「子决策未注册」
    * （6.0.3 语义保持，键在消息内宿主 e2e 可断言）；Buffer/ZenDecisionContent 解析
@@ -481,7 +419,7 @@ class DecisionRuntime {
     if (typeof loader !== "function") {
       throw new ZdfError(
         "DECISION_NOT_FOUND",
-        "decision " + key + " not found, please use createDecisionWithCacheKey",
+        "decision " + key + " not found, please use upsertDecisionWithCacheKey",
         key,
       );
     }
@@ -580,29 +518,6 @@ class DecisionRuntime {
       );
     }
     return evalInternal();
-  }
-
-  /**
-   * 批量评估（AA4）：同模型多输入并发执行，逐条错误隔离（单条失败不影响他条）。
-   * 每条独立走 evaluateAsync（租户上下文/审计/缓存语义与单请求完全一致）。
-   *
-   * @deprecated 7.0.1：生产宿主普查零调用（批量=宿主逐行 evaluateAsync 等价形态）。
-   * 实现保留，双版本后物理删除。
-   */
-  async evaluateMany(
-    key: string,
-    jobs: Array<{ input: unknown; options?: unknown; rev?: string }>,
-  ): Promise<Array<{ ok: true; result: EvaluateResponse } | { ok: false; error: string }>> {
-    warnDeprecatedOnce("evaluateMany", "per-item evaluateAsync (Promise.all)");
-    return Promise.all(
-      jobs.map(async (job) => {
-        try {
-          return { ok: true as const, result: await this.evaluateAsync(key, job.input, job.options, job.rev) };
-        } catch (e) {
-          return { ok: false as const, error: e instanceof Error ? e.message : String(e) };
-        }
-      }),
-    );
   }
 
   graphAddons(content: GraphContent, key?: string): object {
@@ -1209,9 +1124,6 @@ class DecisionRuntime {
     }
   }
 
-  udfFunctionSchemaTools(): unknown[] {
-    return this.registry.udfFunctionSchemaTools();
-  }
 }
 
 export { DecisionRuntime };

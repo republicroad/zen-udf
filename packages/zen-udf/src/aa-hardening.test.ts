@@ -42,7 +42,7 @@ describe("AA3 输入序列化守卫", () => {
   test("NaN 输入 fail fast（不进入引擎，避免 serde 崩溃）", async () => {
     const { runtime } = makeRuntime();
     await runWithExecContext({ meta: { tenantId: "t-1" } }, () => {
-      runtime.createDecisionWithCacheKey("k", graph("g"));
+      runtime.upsertDecisionWithCacheKey("k", graph("g"));
       return Promise.resolve();
     });
 
@@ -57,7 +57,7 @@ describe("AA3 输入序列化守卫", () => {
 });
 
 describe("AA4 批量评估", () => {
-  test("evaluateMany：同模型多输入并发，单条失败隔离", async () => {
+  test("批量评估：同模型多输入并发，单条失败隔离（逐项 evaluateAsync 等价形态）", async () => {
     const { runtime } = (() => {
       const registry = new UdfRegistry();
       registry.registerFunction(
@@ -74,16 +74,25 @@ describe("AA4 批量评估", () => {
     })();
 
     await runWithExecContext({ meta: { tenantId: "t-1" } }, () => {
-      runtime.createDecisionWithCacheKey("k", graph("g"), "v1");
+      runtime.upsertDecisionWithCacheKey("k", graph("g"), "v1");
       return Promise.resolve();
     });
 
-    const results = await runWithExecContext({ meta: { tenantId: "t-1" } }, () =>
-      runtime.evaluateMany("k", [
-        { input: { x: 1 }, rev: "v1" },
-        { input: { x: 2 }, rev: "v1" },
-        { input: { x: NaN }, rev: "v1" }, // 非有限数值 → AA3 守卫隔离
-      ]),
+    // 批量评估 API 退役（8.0.0）——逐项 evaluateAsync 等价形态（AA3 隔离语义不变）
+    const jobs = [
+      { input: { x: 1 }, rev: "v1" },
+      { input: { x: 2 }, rev: "v1" },
+      { input: { x: NaN }, rev: "v1" }, // 非有限数值 → AA3 守卫隔离
+    ];
+    const results = await Promise.all(
+      jobs.map((job) =>
+        runWithExecContext({ meta: { tenantId: "t-1" } }, () =>
+          runtime
+            .evaluateAsync("k", job.input, undefined, job.rev)
+            .then((result) => ({ ok: true as const, result }))
+            .catch((e) => ({ ok: false as const, error: e instanceof Error ? e.message : String(e) })),
+        ),
+      ),
     );
     expect(results[0]).toMatchObject({ ok: true });
     expect(results[1]).toMatchObject({ ok: true });
@@ -101,7 +110,7 @@ describe("AA4 批量评估", () => {
       breaker: new InMemoryCircuitBreaker(1, 10_000),
     });
     await runWithExecContext({ meta: { tenantId: "t-1" } }, () => {
-      runtime.createDecisionWithCacheKey("k", graph("g"));
+      runtime.upsertDecisionWithCacheKey("k", graph("g"));
       return Promise.resolve();
     });
 

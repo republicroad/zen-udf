@@ -5,7 +5,7 @@
 
 // zen-udf 版本常量（7.1.0）：与 package.json 双点维护（bump 时同步）——
 // 哨兵消息双版本对的诊断数据源
-export const ZEN_UDF_VERSION = "7.1.2";
+export const ZEN_UDF_VERSION = "8.0.0";
 
 // 多实例哨兵（依赖分裂防御）：globalThis 哨兵检测依赖树中的多个 zen-udf 副本——
 // 副本各自持有独立 globalUdfRegistry（注册面分裂·宿主跨包注册静默丢失）。

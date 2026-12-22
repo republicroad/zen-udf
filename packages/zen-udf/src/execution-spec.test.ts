@@ -64,7 +64,7 @@ describe("执行规范 §6.1 参数校验", () => {
     const registry = makeRegistry((kwargs) => ({ echo: kwargs?.p1 ?? null }));
     const runtime = new DecisionRuntime({ registry });
     await runWithExecContext({ meta: { tenantId: "t-1" } }, () => {
-      runtime.createDecisionWithCacheKey("k", graph("g"));
+      runtime.upsertDecisionWithCacheKey("k", graph("g"));
       return Promise.resolve();
     });
 
@@ -79,7 +79,7 @@ describe("执行规范 §6.1 参数校验", () => {
     const registry = makeRegistry((kwargs) => ({ got: kwargs?.p1 ?? null, timeout: kwargs?.timeout ?? null }));
     const runtime = new DecisionRuntime({ registry });
     await runWithExecContext({ meta: { tenantId: "t-1" } }, () => {
-      runtime.createDecisionWithCacheKey("k", graph("g"));
+      runtime.upsertDecisionWithCacheKey("k", graph("g"));
       return Promise.resolve();
     });
 
@@ -98,7 +98,7 @@ describe("执行规范 §6.2 超时约定", () => {
     // timeout 声明为 schema 最后一个参数（默认 0 = 不限时），表达式第 4 位传入
     const runtime = new DecisionRuntime({ registry });
     await runWithExecContext({ meta: { tenantId: "t-1" } }, () => {
-      runtime.createDecisionWithCacheKey("k", graph("g-timeout", "target_udf;;p1;;p2;;p3;;timeout"));
+      runtime.upsertDecisionWithCacheKey("k", graph("g-timeout", "target_udf;;p1;;p2;;p3;;timeout"));
       return Promise.resolve();
     });
 
@@ -114,7 +114,7 @@ describe("执行规范 §6.2 超时约定", () => {
     });
     const runtime = new DecisionRuntime({ registry });
     await runWithExecContext({ meta: { tenantId: "t-1" } }, () => {
-      runtime.createDecisionWithCacheKey("k", graph("g-ok", "target_udf;;p1;;p2;;p3;;timeout"));
+      runtime.upsertDecisionWithCacheKey("k", graph("g-ok", "target_udf;;p1;;p2;;p3;;timeout"));
       return Promise.resolve();
     });
 
@@ -141,7 +141,7 @@ describe("执行规范 §6.3 并发闸", () => {
     const limiter = new InMemoryConcurrencyLimiter(1);
     const runtime = new DecisionRuntime({ partitionKey: META_TENANT_PARTITION, registry, limiter });
     await runWithExecContext({ meta: { tenantId: "t-1" } }, () => {
-      runtime.createDecisionWithCacheKey("k", graph("g"));
+      runtime.upsertDecisionWithCacheKey("k", graph("g"));
       return Promise.resolve();
     });
 
@@ -168,7 +168,7 @@ describe("执行规范 §6.3 并发闸", () => {
 
     const runtime = new DecisionRuntime({ registry, limiter: new NoopConcurrencyLimiter() });
     await runWithExecContext({ meta: { tenantId: "t-1" } }, () => {
-      runtime.createDecisionWithCacheKey("k", graph("g"));
+      runtime.upsertDecisionWithCacheKey("k", graph("g"));
       return Promise.resolve();
     });
 

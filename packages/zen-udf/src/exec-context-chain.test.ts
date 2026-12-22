@@ -55,7 +55,7 @@ describe("批次 166 · ExecContext 链式传播 + meta 通道存活", () => {
     const runtime = new DecisionRuntime({ registry });
     const key = "chain-ortho:1";
     await runWithExecContext({ meta: { tenantId: "t-166", requestId: "req-166", modelId: "m-9" } }, async () => {
-      runtime.createDecisionWithCacheKey(key, chainGraph(), "v1");
+      runtime.upsertDecisionWithCacheKey(key, chainGraph(), "v1");
       await runtime.evaluateAsync(key, { x: 1 }, undefined, "v1");
     });
     expect(seen.length).toBe(2);

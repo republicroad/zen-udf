@@ -87,7 +87,24 @@ describe("BB3 空闲 TTL", () => {
 });
 
 describe("DecisionRuntime L1 缓存接入（U4）", () => {
-  const graph = {
+  const ghostGraph = {
+  id: "ghost",
+  nodes: [
+    { id: "in", type: "inputNode", name: "Request" },
+    {
+      id: "c1",
+      type: "customNode",
+      name: "custom",
+      content: { kind: "UDF", config: { expressions: [{ id: "e", key: "out", value: "ghost_udf;;x" }] } },
+    },
+    { id: "out", type: "outputNode", name: "Response" },
+  ],
+  edges: [
+    { id: "e1", sourceId: "in", targetId: "c1" },
+    { id: "e2", sourceId: "c1", targetId: "out" },
+  ],
+};
+const graph = {
     id: "g",
     nodes: [
       { id: "in", type: "inputNode", name: "Request" },
@@ -99,12 +116,12 @@ describe("DecisionRuntime L1 缓存接入（U4）", () => {
   test("缓存键按租户隔离：同 key 不同租户互不可见", async () => {
     const runtime = new DecisionRuntime({ partitionKey: META_TENANT_PARTITION });
     await runWithExecContext({ meta: { tenantId: "t-1" } }, async () => {
-      runtime.createDecisionWithCacheKey("model", structuredClone(graph));
+      runtime.upsertDecisionWithCacheKey("model", structuredClone(graph));
     });
 
     // t-2 命中不了 t-1 的条目
     await expect(runWithExecContext({ meta: { tenantId: "t-2" } }, () => runtime.evaluateAsync("model", {}))).rejects.toThrow(
-      /not found, please use createDecisionWithCacheKey/,
+      /not found, please use upsertDecisionWithCacheKey/,
     );
 
     // t-1 正常命中
@@ -115,8 +132,8 @@ describe("DecisionRuntime L1 缓存接入（U4）", () => {
   test("同租户同 key 不同 rev 并存", async () => {
     const runtime = new DecisionRuntime({ partitionKey: META_TENANT_PARTITION });
     await runWithExecContext({ meta: { tenantId: "t-1" } }, () => {
-      runtime.createDecisionWithCacheKey("model", structuredClone(graph), "v1");
-      runtime.createDecisionWithCacheKey("model", structuredClone(graph), "v2");
+      runtime.upsertDecisionWithCacheKey("model", structuredClone(graph), "v1");
+      runtime.upsertDecisionWithCacheKey("model", structuredClone(graph), "v2");
       return Promise.resolve();
     });
 
@@ -128,23 +145,27 @@ describe("DecisionRuntime L1 缓存接入（U4）", () => {
     });
   });
 
-  test("update/delete 按 rev 定位，latest 互不干扰", async () => {
+  test("rev 轴隔离（delete 8.0.0 退役——容量淘汰宿主自管，隔离语义由 upsert 钉覆盖）", async () => {
     const runtime = new DecisionRuntime({ partitionKey: META_TENANT_PARTITION });
     await runWithExecContext({ meta: { tenantId: "t-1" } }, () => {
-      runtime.createDecisionWithCacheKey("m", structuredClone(graph), "v1");
-      runtime.updateDecisionWithCacheKey("m", structuredClone(graph), "v1");
-      runtime.deleteDecisionWithCacheKey("m", "v1");
+      runtime.upsertDecisionWithCacheKey("m", structuredClone(graph), "v1");
+      runtime.upsertDecisionWithCacheKey("m", structuredClone(graph), "v2");
       return Promise.resolve();
     });
 
     await runWithExecContext({ meta: { tenantId: "t-1" } }, () => {
-      expect(runtime.getDecisionCache("m", "v1")).toBeUndefined();
+      expect(runtime.getDecisionCache("m", "v1")).toBeDefined();
+      expect(runtime.getDecisionCache("m", "v2")).toBeDefined();
       return Promise.resolve();
     });
   });
 
-  test("缺省构造回落 globalUdfRegistry（2.0 参考域已拆，缺省为空表）", () => {
+  test("缺省构造回落 globalUdfRegistry（2.0 参考域已拆，缺省为空表——ghost 调用 NOT_REGISTERED 佐证）", async () => {
     const runtime = new DecisionRuntime();
-    expect(runtime.udfFunctionSchemaTools().length).toBe(0); // 同上：参考域在 zen-udf-contrib
+    await runWithExecContext({ meta: { tenantId: "t" } }, async () => {
+      runtime.upsertDecisionWithCacheKey("k-ghost", ghostGraph);
+      const r = await runtime.evaluateAsync("k-ghost", { x: 1 });
+      expect(JSON.stringify(r.result)).toContain("ghost_udf not found"); // 注册表空佐证：ghost UDF 无注册
+    });
   });
 });

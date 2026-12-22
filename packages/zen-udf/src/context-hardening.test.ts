@@ -47,7 +47,7 @@ describe("V5 上下文加固", () => {
     await Promise.all(
       tenants.map((tenantId) =>
         runWithExecContext({ meta: { tenantId } }, () => {
-          runtime.createDecisionWithCacheKey("k", ctxGraph("g-mixed"));
+          runtime.upsertDecisionWithCacheKey("k", ctxGraph("g-mixed"));
           return Promise.resolve();
         }),
       ),
@@ -68,7 +68,7 @@ describe("V5 上下文加固", () => {
   test("嵌入的 ExecContext 为冻结副本：UDF 内篡改不影响调用方", async () => {
     const runtime = makeRuntime();
     await runWithExecContext({ meta: { tenantId: "t-frozen" } }, () => {
-      runtime.createDecisionWithCacheKey("k", ctxGraph("g-frozen"));
+      runtime.upsertDecisionWithCacheKey("k", ctxGraph("g-frozen"));
       return Promise.resolve();
     });
 

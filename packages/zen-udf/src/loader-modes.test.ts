@@ -203,7 +203,7 @@ describe("模式② 归一化桥：decisionNode 子图（内核经桥加载）",
       loader: (key: string) => (key === "sub-dec" ? subGraph : parentGraph),
     });
     await runWithExecContext({ meta: { tenantId: "t-dec" } }, async () => {
-      runtime.createDecisionWithCacheKey("parent-dec", parentGraph);
+      runtime.upsertDecisionWithCacheKey("parent-dec", parentGraph);
       const result = await runtime.evaluateAsync("parent-dec", { x: 1 });
       // 子图输出经 decisionNode 透传（结果形态随内核合并策略，断言子图 UDF 效果可见）
       const flat = JSON.stringify(result.result);

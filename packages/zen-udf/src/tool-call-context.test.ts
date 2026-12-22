@@ -41,7 +41,7 @@ describe("ToolContext（fn 第二参数）", () => {
     const runtime = new DecisionRuntime({ registry });
     const before = Date.now();
     await runWithExecContext({ meta: { tenantId: "demo" } }, async () => {
-      runtime.createDecisionWithCacheKey("k", graph("g1", "slow_get;;80"));
+      runtime.upsertDecisionWithCacheKey("k", graph("g1", "slow_get;;80"));
       const result = (await runtime.evaluateAsync("k", {})) as { result?: { out?: { error?: { code?: string } } } };
       // 运行时返回结构化 UDF_TIMEOUT……
       expect(result.result?.out?.error?.code).toBe("UDF_TIMEOUT");
@@ -67,7 +67,7 @@ describe("ToolContext（fn 第二参数）", () => {
     );
     const runtime = new DecisionRuntime({ registry });
     await runWithExecContext({ meta: { tenantId: "demo" } }, async () => {
-      runtime.createDecisionWithCacheKey("k", graph("g2", "fast_get;;"));
+      runtime.upsertDecisionWithCacheKey("k", graph("g2", "fast_get;;"));
       const result = (await runtime.evaluateAsync("k", {})) as { result?: { out?: unknown } };
       expect(result.result?.out).toBe("ok");
     });
@@ -164,7 +164,7 @@ describe("数组调用模式（默认；;; 为旧图兼容）", () => {
     const runtime = new DecisionRuntime({ registry });
     await runWithExecContext({ meta: { tenantId: "demo" } }, async () => {
       // 数组形态（默认）
-      runtime.createDecisionWithCacheKey("ka", {
+      runtime.upsertDecisionWithCacheKey("ka", {
         id: "ga",
         nodes: [
           { id: "in", type: "inputNode", name: "Request" },
@@ -187,7 +187,7 @@ describe("数组调用模式（默认；;; 为旧图兼容）", () => {
       const ra = (await runtime.evaluateAsync("ka", {})) as { result?: { out?: { sum?: number } } };
       expect(ra.result?.out?.sum).toBe(3);
       // ;; 字符串形态（旧图兼容）——同参等价
-      runtime.createDecisionWithCacheKey("ks", {
+      runtime.upsertDecisionWithCacheKey("ks", {
         id: "gs",
         nodes: [
           { id: "in", type: "inputNode", name: "Request" },
@@ -250,7 +250,7 @@ describe("命名调用形态（$call 保留键 + 具名实参）", () => {
   test("具名实参（表达式串与字面量混用）+ 可选参数缺省回退", async () => {
     const { runtime } = setup();
     await runWithExecContext({ meta: { tenantId: "demo" } }, async () => {
-      runtime.createDecisionWithCacheKey("k", namedGraph({ $call: "pair", a: "1" }) as never);
+      runtime.upsertDecisionWithCacheKey("k", namedGraph({ $call: "pair", a: "1" }) as never);
       const r = (await runtime.evaluateAsync("k", {})) as { result?: { out?: { a?: unknown; b?: unknown } } };
       expect(r.result?.out?.a).toBe(1);
       expect(r.result?.out?.b).toBe(5); // 缺省回退 schema default
@@ -260,7 +260,7 @@ describe("命名调用形态（$call 保留键 + 具名实参）", () => {
   test("字段名笔误 → INVALID_PARAM unknown argument", async () => {
     const { runtime } = setup();
     await runWithExecContext({ meta: { tenantId: "demo" } }, async () => {
-      runtime.createDecisionWithCacheKey("k", namedGraph({ $call: "pair", aa: "1" }) as never);
+      runtime.upsertDecisionWithCacheKey("k", namedGraph({ $call: "pair", aa: "1" }) as never);
       const r = (await runtime.evaluateAsync("k", {})) as {
         result?: { out?: { error?: { code?: string; issues?: string[] } } };
       };
@@ -272,7 +272,7 @@ describe("命名调用形态（$call 保留键 + 具名实参）", () => {
   test("缺 $call → INVALID_PARAM 结构化报错", async () => {
     const { runtime } = setup();
     await runWithExecContext({ meta: { tenantId: "demo" } }, async () => {
-      runtime.createDecisionWithCacheKey("k", namedGraph({ a: "1" }) as never);
+      runtime.upsertDecisionWithCacheKey("k", namedGraph({ a: "1" }) as never);
       const r = (await runtime.evaluateAsync("k", {})) as { result?: { out?: { error?: { code?: string } } } };
       expect(r.result?.out?.error?.code).toBe("INVALID_PARAM");
     });

@@ -210,8 +210,8 @@ content, rev?, opts?)`——缺省 create-or-replace；`opts.ifNotExists`
 （create-only）/ `opts.ifExists`（update-only）为 Redis SET NX/XX 同款意图旗标
 （互斥，双旗标 INVALID_PARAM；**旗标优先于短路**）；content-hash 短路 = 同
 (key, rev) 键序归一化比对未变 → 复用编译实例零重建（"仅规则修改时重新反序列化"
-——OTel Baggage/`kubectl apply` 同族）。create/update 为 @deprecated 旗标
-delegate（message 逐字，8.0.0 物理删除）。
+——OTel Baggage/`kubectl apply` 同族）。create/update 已于 **8.0.0 删除**——迁移 = 旗标
+形态（`{ ifNotExists: true }` / `{ ifExists: true }`，message 由逐字 delegate 语义收敛为 code 结构化）。
 
 **ZdfError 码目录（7.1.0，8 码）**：SUB_DECISION_NOT_REGISTERED /
 DECISION_NOT_FOUND / ALREADY_EXISTS / NOT_EXISTS / INVALID_PARAM /

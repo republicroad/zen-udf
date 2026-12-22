@@ -48,7 +48,7 @@ describe("批次 167 · 分区提取器端口", () => {
     const registry = makeRegistry();
     const runtime = new DecisionRuntime({ registry, partitionKey: META_TENANT_PARTITION });
     await runWithExecContext({ meta: { tenantId: "t-a" } }, () => {
-      runtime.createDecisionWithCacheKey("k", graph("g-a"), "v1");
+      runtime.upsertDecisionWithCacheKey("k", graph("g-a"), "v1");
       return Promise.resolve();
     });
 
@@ -80,7 +80,7 @@ describe("批次 167 · 分区提取器端口", () => {
       limiter: new InMemoryConcurrencyLimiter(1),
     });
     await runWithExecContext({ meta: { tenantId: "t-a" } }, () => {
-      runtime.createDecisionWithCacheKey("k", graph("g-lim"), "v1");
+      runtime.upsertDecisionWithCacheKey("k", graph("g-lim"), "v1");
       return Promise.resolve();
     });
 
@@ -95,7 +95,7 @@ describe("批次 167 · 分区提取器端口", () => {
   test("无分区形态：缓存键退化全局共享（宿主保证 key 唯一或自带分区段）", async () => {
     const runtime = new DecisionRuntime({ registry: makeRegistry() });
     await runWithExecContext({ meta: { userId: "u-1" } }, () => {
-      runtime.createDecisionWithCacheKey("bare", graph("g-bare"), "v1");
+      runtime.upsertDecisionWithCacheKey("bare", graph("g-bare"), "v1");
       return Promise.resolve();
     });
     // 分区缺失形态照常执行（键 `:bare@v1`）

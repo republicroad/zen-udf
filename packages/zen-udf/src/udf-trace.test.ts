@@ -53,7 +53,7 @@ describe("V2 返回值契约（resultValidation）", () => {
     const registry = makeRegistry(() => "not-an-object");
     const runtime = new DecisionRuntime({ registry }); // 缺省 warn
     await runWithExecContext({ meta: { tenantId: "t-1" } }, () => {
-      runtime.createDecisionWithCacheKey("k", graph("g-warn"));
+      runtime.upsertDecisionWithCacheKey("k", graph("g-warn"));
       return Promise.resolve();
     });
 
@@ -68,7 +68,7 @@ describe("V2 返回值契约（resultValidation）", () => {
     const registry = makeRegistry(() => "not-an-object");
     const runtime = new DecisionRuntime({ registry, resultValidation: "enforce" });
     await runWithExecContext({ meta: { tenantId: "t-1" } }, () => {
-      runtime.createDecisionWithCacheKey("k", graph("g-enforce"));
+      runtime.upsertDecisionWithCacheKey("k", graph("g-enforce"));
       return Promise.resolve();
     });
 
@@ -82,7 +82,7 @@ describe("V2 返回值契约（resultValidation）", () => {
     const registry = makeRegistry(() => "not-an-object");
     const runtime = new DecisionRuntime({ registry, resultValidation: "off" });
     await runWithExecContext({ meta: { tenantId: "t-1" } }, () => {
-      runtime.createDecisionWithCacheKey("k", graph("g-off"));
+      runtime.upsertDecisionWithCacheKey("k", graph("g-off"));
       return Promise.resolve();
     });
 
@@ -95,7 +95,7 @@ describe("V2 返回值契约（resultValidation）", () => {
     const registry = makeRegistry(() => ({ ok: true }));
     const runtime = new DecisionRuntime({ registry });
     await runWithExecContext({ meta: { tenantId: "t-1" } }, () => {
-      runtime.createDecisionWithCacheKey("k", graph("g-ok"));
+      runtime.upsertDecisionWithCacheKey("k", graph("g-ok"));
       return Promise.resolve();
     });
 
@@ -109,7 +109,7 @@ describe("V3 UDF 级 traceData", () => {
     const registry = makeRegistry(() => ({ ok: true }));
     const runtime = new DecisionRuntime({ registry });
     await runWithExecContext({ meta: { tenantId: "t-1" } }, () => {
-      runtime.createDecisionWithCacheKey("k", graph("g-trace"));
+      runtime.upsertDecisionWithCacheKey("k", graph("g-trace"));
       return Promise.resolve();
     });
 
@@ -127,7 +127,7 @@ describe("V3 UDF 级 traceData", () => {
     }, "target");
     const runtime = new DecisionRuntime({ registry });
     await runWithExecContext({ meta: { tenantId: "t-1" } }, () => {
-      runtime.createDecisionWithCacheKey("k", graph("g-noschema"));
+      runtime.upsertDecisionWithCacheKey("k", graph("g-noschema"));
       return Promise.resolve();
     });
 

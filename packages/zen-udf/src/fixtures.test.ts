@@ -181,7 +181,7 @@ describe("Y7 决策测试夹具运行器（ADR-014 executor 反转形态）", ()
   test("__fixtures__ 键隔离：同键宿主模型不被夹具覆盖", async () => {
     const runtime = makeRuntime();
     await runWithExecContext({ meta: { tenantId: "fixtures" } }, () => {
-      runtime.createDecisionWithCacheKey("score-model", hostModel, "v1");
+      runtime.upsertDecisionWithCacheKey("score-model", hostModel, "v1");
       return Promise.resolve();
     });
 

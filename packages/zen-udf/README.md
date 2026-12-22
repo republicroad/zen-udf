@@ -55,7 +55,7 @@ await runWithExecContext({ meta: { tenantId: 't-1', userId: 'u-1' } }, async () 
   `opts.ifExists`（update-only，防孤儿）为 Redis SET NX/XX 同款意图旗标（互斥）；**旗标优先于短路**
 - **content-hash 短路**：同 (key, rev) 且 content 未变（键序归一化比对）→ 返回缓存编译实例零重建
   （"仅规则修改时才重新反序列化"——实例级缓存的核心纪律；短路可在 metricsSink 的 builds 零增长上观测）
-- `createDecisionWithCacheKey` / `updateDecisionWithCacheKey` @deprecated（旗标 delegate，message 兼容，8.0.0 物理删除）
+- `createDecisionWithCacheKey` / `updateDecisionWithCacheKey` **已于 8.0.0 删除**——迁移 = 旗标形态（`{ ifNotExists: true }` / `{ ifExists: true }`）
 - 错误全量 `ZdfError`（8 码目录：SUB_DECISION_NOT_REGISTERED / DECISION_NOT_FOUND / ALREADY_EXISTS /
   NOT_EXISTS / INVALID_PARAM / NAME_CONFLICT / NOT_REGISTERED / MISSING_PARTITION——instanceof 分支处置）
 - loader 契约类型 `SubDecisionLoader`（函数形态显式化；返 null/undefined = 子决策未注册）

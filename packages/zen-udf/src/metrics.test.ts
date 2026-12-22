@@ -52,7 +52,7 @@ describe("BB5 统一观测接口", () => {
     }, "probe");
     const { runtime, events } = makeRuntime(registry);
     await runWithExecContext({ meta: { tenantId: "t-1" } }, () => {
-      runtime.createDecisionWithCacheKey("k", graph("g"), "v1");
+      runtime.upsertDecisionWithCacheKey("k", graph("g"), "v1");
       return Promise.resolve();
     });
     await runWithExecContext({ meta: { tenantId: "t-1" } }, () => runtime.evaluateAsync("k", { x: 1 }, undefined, "v1"));
@@ -72,7 +72,7 @@ describe("BB5 统一观测接口", () => {
     const breaker = new InMemoryCircuitBreaker(1, 10_000);
     const { runtime, events } = makeRuntime(registry, { breaker });
     await runWithExecContext({ meta: { tenantId: "t-1" } }, () => {
-      runtime.createDecisionWithCacheKey("k", graph("g-cb", "boom_udf;;x"));
+      runtime.upsertDecisionWithCacheKey("k", graph("g-cb", "boom_udf;;x"));
       return Promise.resolve();
     });
 
@@ -93,7 +93,7 @@ describe("BB5 统一观测接口", () => {
     const limiter = new InMemoryConcurrencyLimiter(1);
     const { runtime, events } = makeRuntime(registry, { limiter });
     await runWithExecContext({ meta: { tenantId: "t-1" } }, () => {
-      runtime.createDecisionWithCacheKey("k", graph("g-lim"), "v1");
+      runtime.upsertDecisionWithCacheKey("k", graph("g-lim"), "v1");
       return Promise.resolve();
     });
 

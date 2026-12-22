@@ -52,7 +52,7 @@ const runNode = async (expressions: unknown[], input: unknown = {}) => {
   const runtime = makeRuntime();
   let outcome: unknown;
   await runWithExecContext({ meta: { tenantId: "t" } }, async () => {
-    runtime.createDecisionWithCacheKey("k", graph(expressions) as never, "v1");
+    runtime.upsertDecisionWithCacheKey("k", graph(expressions) as never, "v1");
     const r = await runtime.evaluateAsync("k", input, undefined, "v1");
     outcome = r.result;
   });
@@ -141,7 +141,7 @@ describe("ADR-016 TypedValue 信封（参数值模式显式化）", () => {
     );
     const runtime = new DecisionRuntime({ registry });
     await runWithExecContext({ meta: { tenantId: "t" } }, async () => {
-      runtime.createDecisionWithCacheKey(
+      runtime.upsertDecisionWithCacheKey(
         "k",
         graph([
           // 具名 kwargs 顶层有 mode+value 二键但 value 非对象 = 平面形态（非信封位），不受影响

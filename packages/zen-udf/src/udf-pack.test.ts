@@ -117,7 +117,7 @@ describe("UdfPack 契约（U6）", () => {
     };
 
     await runWithExecContext({ meta: { tenantId: "t-1" } }, () => {
-      runtime.createDecisionWithCacheKey("fraud-model", graph, "v1");
+      runtime.upsertDecisionWithCacheKey("fraud-model", graph, "v1");
       return Promise.resolve();
     });
     const result = await runWithExecContext({ meta: { tenantId: "t-1" } }, () =>

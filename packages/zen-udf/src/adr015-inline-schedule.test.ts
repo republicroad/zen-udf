@@ -62,7 +62,7 @@ const runNode = async (expressions: unknown[], input: unknown = {}) => {
   };
   let outcome: unknown;
   await runWithExecContext({ meta: { tenantId: "t" } }, async () => {
-    runtime.createDecisionWithCacheKey("k", graph, "v1");
+    runtime.upsertDecisionWithCacheKey("k", graph, "v1");
     const r = await runtime.evaluateAsync("k", input, undefined, "v1");
     outcome = r.result;
   });
@@ -101,7 +101,7 @@ describe("ADR-015 增补：实例依赖调度（行内顺序求值进函数节�
       ],
     };
     await runWithExecContext({ meta: { tenantId: "t" } }, async () => {
-      runtime.createDecisionWithCacheKey("k", graph, "v1");
+      runtime.upsertDecisionWithCacheKey("k", graph, "v1");
       await runtime.evaluateAsync("k", {}, undefined, "v1");
     });
     void order;

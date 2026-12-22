@@ -41,7 +41,7 @@ describe("DecisionRuntime 分区强制门（U2，批次 167 泛化）", () => {
   test("requirePartition 开启时分区缺失拒绝执行（fail closed）", async () => {
     const runtime = new DecisionRuntime({ requirePartition: true });
     await runWithExecContext({ meta: { tenantId: "setup" } }, () => {
-      runtime.createDecisionWithCacheKey("k", structuredClone(graph));
+      runtime.upsertDecisionWithCacheKey("k", structuredClone(graph));
       return Promise.resolve();
     });
 
@@ -54,7 +54,7 @@ describe("DecisionRuntime 分区强制门（U2，批次 167 泛化）", () => {
   test("缺省不强制：无分区形态照常执行（宿主自管）", async () => {
     const runtime = new DecisionRuntime({});
     await runWithExecContext({ meta: { tenantId: "t-1" } }, () => {
-      runtime.createDecisionWithCacheKey("k", structuredClone(graph));
+      runtime.upsertDecisionWithCacheKey("k", structuredClone(graph));
       return Promise.resolve();
     });
 
@@ -72,8 +72,8 @@ describe("DecisionRuntime 分区强制门（U2，批次 167 泛化）", () => {
     });
     const g = structuredClone(graph);
     await runWithExecContext({ meta: { tenantId: "single" } }, () => {
-      bare.createDecisionWithCacheKey("k", structuredClone(g));
-      parted.createDecisionWithCacheKey("k", structuredClone(g));
+      bare.upsertDecisionWithCacheKey("k", structuredClone(g));
+      parted.upsertDecisionWithCacheKey("k", structuredClone(g));
       return Promise.resolve();
     });
     // 同 key@rev 在无分区与有分区运行时是不同缓存键——各自在匹配分区下可见
@@ -112,8 +112,8 @@ describe("DecisionRuntime 实例注入（U3）", () => {
     const ra = new DecisionRuntime({ registry: makeRegistry("A") });
     const rb = new DecisionRuntime({ registry: makeRegistry("B") });
     await runWithExecContext({ meta: { tenantId: "t-1" } }, () => {
-      ra.createDecisionWithCacheKey("k", customGraph("ga"));
-      rb.createDecisionWithCacheKey("k", customGraph("gb"));
+      ra.upsertDecisionWithCacheKey("k", customGraph("ga"));
+      rb.upsertDecisionWithCacheKey("k", customGraph("gb"));
       return Promise.resolve();
     });
 
@@ -128,7 +128,7 @@ describe("DecisionRuntime 实例注入（U3）", () => {
   test("空注册表的运行时对未知 UDF 返回结构化错误而非抛出", async () => {
     const runtime = new DecisionRuntime({ registry: new UdfRegistry() });
     await runWithExecContext({ meta: { tenantId: "t-1" } }, () => {
-      runtime.createDecisionWithCacheKey("k", customGraph("g-empty"));
+      runtime.upsertDecisionWithCacheKey("k", customGraph("g-empty"));
       return Promise.resolve();
     });
 
@@ -137,9 +137,30 @@ describe("DecisionRuntime 实例注入（U3）", () => {
     expect(serialized).toContain("udf probe_udf not found");
   });
 
-  test("缺省构造回落 globalUdfRegistry（2.0 参考域已拆，缺省为空表）", () => {
+  test("缺省构造回落 globalUdfRegistry（2.0 参考域已拆，缺省为空表——ghost 调用 NOT_REGISTERED 佐证）", async () => {
     const runtime = new DecisionRuntime();
-    expect(runtime.udfFunctionSchemaTools().length).toBe(0); // batteries-included 已拆：参考域在 zen-udf-contrib，组合根显式装载
+    const ghostGraph = {
+      id: "ghost-dr",
+      nodes: [
+        { id: "in", type: "inputNode", name: "Request" },
+        {
+          id: "c1",
+          type: "customNode",
+          name: "custom",
+          content: { kind: "UDF", config: { expressions: [{ id: "e", key: "out", value: "ghost_udf_dr;;x" }] } },
+        },
+        { id: "out", type: "outputNode", name: "Response" },
+      ],
+      edges: [
+        { id: "e1", sourceId: "in", targetId: "c1" },
+        { id: "e2", sourceId: "c1", targetId: "out" },
+      ],
+    };
+    await runWithExecContext({ meta: { tenantId: "t" } }, async () => {
+      runtime.upsertDecisionWithCacheKey("k-ghost-dr", ghostGraph);
+      const r = await runtime.evaluateAsync("k-ghost-dr", { x: 1 });
+      expect(JSON.stringify(r.result)).toContain("ghost_udf_dr not found"); // 注册表空佐证：ghost UDF 无注册
+    });
   });
 
   test("ExecContext 经输入保留键贯穿 TSFN 边界，UDF 内可读（ALS 重建立）", async () => {
@@ -149,7 +170,7 @@ describe("DecisionRuntime 实例注入（U3）", () => {
     }, "probe");
     const runtime = new DecisionRuntime({ registry });
     await runWithExecContext({ meta: { tenantId: "t-1" } }, () => {
-      runtime.createDecisionWithCacheKey("k", customGraph("g-als"));
+      runtime.upsertDecisionWithCacheKey("k", customGraph("g-als"));
       return Promise.resolve();
     });
 
@@ -163,14 +184,14 @@ describe("DecisionRuntime 实例注入（U3）", () => {
 });
 
 describe("graph 内容 null 防御（6.0.3）", () => {
-  test("createDecisionWithCacheKey(content null) → 明确报 decision not found for key（键穿线，非 TypeError）", () => {
+  test("upsertDecisionWithCacheKey(content null) → 明确报 decision not found for key（键穿线，非 TypeError）", () => {
     const runtime = new DecisionRuntime({ registry: new UdfRegistry() });
-    expect(() => runtime.createDecisionWithCacheKey("k-null", null as never)).toThrow(
+    expect(() => runtime.upsertDecisionWithCacheKey("k-null", null as never)).toThrow(
       /decision not found for key: k-null/,
     );
     // update 路径：键须先存在（缓存存在性检查先于 build），再以 null content 更新
-    runtime.createDecisionWithCacheKey("k-upd", graph);
-    expect(() => runtime.updateDecisionWithCacheKey("k-upd", null as never)).toThrow(
+    runtime.upsertDecisionWithCacheKey("k-upd", graph);
+    expect(() => runtime.upsertDecisionWithCacheKey("k-upd", null as never)).toThrow(
       /decision not found for key: k-upd/,
     );
     // 裸 createDecision 无键上下文：同护栏（(unknown) 占位）

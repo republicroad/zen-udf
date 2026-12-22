@@ -57,7 +57,7 @@ describe("ADR-015 调用规范（具名字典 + 双读）", () => {
   test("规范形信封 {$call, kwargs} 与 legacy 平面形态执行等价", async () => {
     const { runtime } = makeRuntime();
     await runWithExecContext({ meta: { tenantId: "t" } }, async () => {
-      runtime.createDecisionWithCacheKey("k", model, "v1");
+      runtime.upsertDecisionWithCacheKey("k", model, "v1");
       const outcome = await runtime.evaluateAsync("k", { x: 7 }, undefined, "v1");
       // 两形态同图并存：信封形（kwargs 值为表达式串按 nodeInput 求值）与
       // 平面形（除 $call 外键即参数）产出一致
@@ -81,7 +81,7 @@ describe("ADR-015 调用规范（具名字典 + 双读）", () => {
       },
     );
     await runWithExecContext({ meta: { tenantId: "t" } }, async () => {
-      runtime.createDecisionWithCacheKey(
+      runtime.upsertDecisionWithCacheKey(
         "k-env",
         {
           id: "g-env",

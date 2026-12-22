@@ -2,23 +2,12 @@ import { describe, expect, test, vi } from "vitest";
 
 import { DecisionRuntime } from "./engine.ts";
 import { ZdfError } from "./errors.ts";
-import { __resetDeprecationWarnings } from "./deprecation.ts";
 import { createUdfRuntime, UdfRegistry } from "./register.ts";
 
 /**
  * ZdfError 结构化错误收编（7.0.1）+ getDecisionEntry 双列取 + 双实例哨兵旗标。
  * 兼容性基线：ZdfError extends Error——message 逐字保持（宿主 message 断言不变）。
  */
-
-const graphOf = (v: string) => ({
-  id: "g-" + v,
-  nodes: [
-    { id: "in", type: "inputNode", name: "Request" },
-    { id: "out", type: "outputNode", name: "Response" },
-  ],
-  edges: [{ id: "e", sourceId: "in", targetId: "out" }],
-});
-const makeRuntime = () => new DecisionRuntime({ registry: new UdfRegistry() });
 
 const graph = {
   id: "g",
@@ -45,7 +34,7 @@ describe("存量 throw 收编（message 逐字保持·仅 Error → ZdfError）"
   test("graphAddons content null → DECISION_NOT_FOUND（key 穿线）", () => {
     const runtime = new DecisionRuntime({ registry: new UdfRegistry() });
     try {
-      runtime.createDecisionWithCacheKey("k-null", null as never);
+      runtime.upsertDecisionWithCacheKey("k-null", null as never);
       expect.unreachable();
     } catch (e) {
       expect((e as ZdfError).code).toBe("DECISION_NOT_FOUND");
@@ -63,30 +52,21 @@ describe("存量 throw 收编（message 逐字保持·仅 Error → ZdfError）"
     });
   });
 
-  test("create 已存在 → ALREADY_EXISTS；update/delete 不存在 → NOT_EXISTS", () => {
+  test("旗标路径 → ALREADY_EXISTS / NOT_EXISTS（8.0.0：delegate 已删除，语义由 upsert 旗标覆盖）", () => {
     const runtime = new DecisionRuntime({ registry: new UdfRegistry() });
-    runtime.createDecisionWithCacheKey("k-dup", graph);
+    runtime.upsertDecisionWithCacheKey("k-dup", graph);
     try {
-      runtime.createDecisionWithCacheKey("k-dup", graph);
+      runtime.upsertDecisionWithCacheKey("k-dup", graph, undefined, { ifNotExists: true });
       expect.unreachable();
     } catch (e) {
       expect((e as ZdfError).code).toBe("ALREADY_EXISTS");
-      expect((e as Error).message).toBe(
-        "rule key:k-dup is existed, if confirm to overwrite this key, please use updateDecisionWithCacheKey",
-      );
+      expect((e as ZdfError).key).toBe("k-dup");
     }
     try {
-      runtime.updateDecisionWithCacheKey("k-missing", graph);
+      runtime.upsertDecisionWithCacheKey("k-missing", graph, undefined, { ifExists: true });
       expect.unreachable();
     } catch (e) {
       expect((e as ZdfError).code).toBe("NOT_EXISTS");
-    }
-    try {
-      runtime.deleteDecisionWithCacheKey("k-missing");
-      expect.unreachable();
-    } catch (e) {
-      expect((e as ZdfError).code).toBe("NOT_EXISTS");
-      expect((e as Error).message).toBe("delete failed! rule key:k-missing is not existed");
     }
   });
 
@@ -118,52 +98,18 @@ describe("存量 throw 收编（message 逐字保持·仅 Error → ZdfError）"
 describe("getDecisionEntry 双列一次取（7.0.1）", () => {
   test("已注册 → {decision, content} 同返；未注册 → undefined", () => {
     const runtime = new DecisionRuntime({ registry: new UdfRegistry() });
-    runtime.createDecisionWithCacheKey("k-entry", graph);
+    runtime.upsertDecisionWithCacheKey("k-entry", graph);
     const entry = runtime.getDecisionEntry("k-entry");
     expect(entry).toBeDefined();
     expect(entry?.decision).toBeDefined();
     expect(entry?.content).toEqual(graph);
     expect(runtime.getDecisionEntry("k-absent")).toBeUndefined();
     // rev 维度同样可达
-    runtime.createDecisionWithCacheKey("k-entry", graph, "v2");
+    runtime.upsertDecisionWithCacheKey("k-entry", graph, "v2");
     expect(runtime.getDecisionEntry("k-entry", "v2")).toBeDefined();
   });
 });
 
-
-describe("deprecation 遥测（7.1.1·8.0.0 前置批 G1 运行时证据通道）", () => {
-  test("warn-once：同 API 重复调用仅首次告警，五 API 各自独立去重", () => {
-    __resetDeprecationWarnings();
-    const warns: string[] = [];
-    const spy = vi.spyOn(console, "warn").mockImplementation((m) => warns.push(String(m)));
-    try {
-      const runtime = makeRuntime();
-      // create ×2 → 仅一次
-      runtime.createDecisionWithCacheKey("tw", graphOf("v1"));
-      runtime.createDecisionWithCacheKey("tw2", graphOf("v1"));
-      runtime.updateDecisionWithCacheKey("tw", graphOf("v2"));
-      runtime.deleteDecisionWithCacheKey("tw");
-      void runtime.evaluateMany("tw", [{ input: {} }]);
-      runtime.udfFunctionSchemaTools();
-
-      const apiOf = (m: string) => (m.match(/\[zen-udf\] (\S+) deprecated/) ?? [])[1];
-      const names = warns.map(apiOf);
-      expect(names).toContain("createDecisionWithCacheKey");
-      expect(names).toContain("updateDecisionWithCacheKey");
-      expect(names).toContain("deleteDecisionWithCacheKey");
-      expect(names).toContain("evaluateMany");
-      expect(names).toContain("udfFunctionSchemaTools");
-      // warn-once：每个 API 名恰好出现一次（Set 去重）
-      for (const api of names) expect(names.filter((n) => n === api).length).toBe(1);
-      // 迁移指引在消息内
-      expect(warns.join("\n")).toContain("upsertDecisionWithCacheKey");
-      expect(warns.join("\n")).toContain("udfFunctionSchemaNamespaces");
-    } finally {
-      spy.mockRestore();
-      __resetDeprecationWarnings();
-    }
-  });
-});
 
 describe("双实例哨兵（依赖分裂防御）", () => {
   test("模块加载后 globalThis 旗标 = 版本戳（第二副本加载期据此 warn/throw）", async () => {
