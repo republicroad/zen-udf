@@ -401,6 +401,27 @@ class DecisionRuntime {
   }
 
   /**
+   * 内核子图缓存失效穿透（8.1.0，zen-engine 2.1.11 CachedLoader 配套）：内核对
+   * 函数 loader 的子图（decideNode 引用键）做 load-once 记忆化——子模型重发布后
+   * 同 key 新 content 不会自动生效（内核命中旧编译实例）。宿主发布流在 DB 提交
+   * 后调用本方法失效对应键，下一次 decideNode 解析即回源新内容；不传 key =
+   * 全部失效。返回清除条目数。
+   * 配套选项：`loaderTtlMs`（TTL 再校验档）与 `refreshDecisionCache`（失效+预热）
+   * 见内核 2.1.11 失效/TTL/刷新协议。
+   */
+  invalidateDecisionCache(key?: string): number {
+    return this.engine.invalidateDecision(key);
+  }
+
+  /**
+   * 内核子图缓存失效 + 立即回源重编译（预热式，级联该图 decideNode 引用的全部
+   * 子键）——发布流预热：下次 decideNode 解析零穿透。异步（回源 await）。
+   */
+  async refreshDecisionCache(key: string): Promise<void> {
+    await this.engine.refreshDecision(key);
+  }
+
+  /**
    * 决策解析（7.0.0 async 化）：sync/async loader 双形态通吃——守卫退役
    * （"loader returned a Promise" 为 python zen-rule 移植遗产；TS 实证 async 无恙
    * 而两模式互斥死结在守卫本身：sync loader 传引擎内核 oneshot canceled 崩 /
